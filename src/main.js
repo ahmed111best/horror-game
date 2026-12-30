@@ -10,6 +10,7 @@ import { buildWorld, doorCollider, ROOMS, roomAt, roomCenter } from './world.js'
 import { buildMonster, animateMonster } from './monster.js';
 import { buildHauntings, placeEyes, updateHauntings } from './hauntings.js';
 import { HorrorAudio } from './audio.js';
+import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -51,12 +52,13 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = Q.shadows;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 0.94;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x04060a);
-scene.fog = new THREE.FogExp2(0x05070a, qualityName === 'low' ? 0.055 : 0.042);
+scene.fog = new THREE.FogExp2(0x030507, qualityName === 'low' ? 0.062 : 0.048);
+scene.add(new THREE.HemisphereLight(0x24344a, 0x0a0c08, 0.32));
 const camera = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.08, 60);
 
 window.__boot?.(38, 'جارٍ بناء المستشفى…');
@@ -65,11 +67,61 @@ const monsterModel = buildMonster(); scene.add(monsterModel.group);
 const apparition = buildMonster(); scene.add(apparition.group); // peripheral-vision figure
 apparition.aura.intensity = 0.7;
 const haunt = buildHauntings(scene);
+
+// ---------- ready-made CC0 models (see README credits) ----------
+const gltfLoader = new GLTFLoader();
+function dressModel(obj, darken = 0.72) {
+  obj.traverse(o => {
+    if (o.isMesh) {
+      o.castShadow = true; o.receiveShadow = true;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach(m => { if (m.color) m.color.multiplyScalar(darken); m.roughness = Math.min(1, (m.roughness ?? 0.8) + 0.15); });
+    }
+  });
+  return obj;
+}
+gltfLoader.load('assets/models/entity.glb', gltf => {
+  for (const target of [monsterModel, apparition]) {
+    const model = dressModel(gltf.scene.clone(true), 0.52);
+    model.scale.setScalar(1.52);           // ~2.9m tall
+    model.position.y = 1.44;
+    target.body.children.forEach(c => { c.visible = false; }); // hide procedural, keep rig motion
+    target.body.add(model);
+    target.readyModel = model;
+    // burning pupils over the model's hollow eyes
+    const pupilMat = new THREE.MeshBasicMaterial({ color: 0xff2c14 });
+    for (const sx of [-1, 1]) {
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.013, 10, 8), pupilMat);
+      pupil.position.set(sx * 0.085, 2.60, 0.30);
+      target.body.add(pupil);
+    }
+    const eyeLight = new THREE.PointLight(0xff3418, 0.35, 0.9, 2);
+    eyeLight.position.set(0, 2.60, 0.42);
+    target.body.add(eyeLight);
+  }
+  window.__entityLoaded = true;
+}, undefined, () => { window.__entityLoaded = false; }); // procedural fallback stays
+gltfLoader.load('assets/models/wheelchair.glb', gltf => {
+  const spots = [[-13.2, 10.5, 2.6], [-14.5, -11, -0.7], [-18.6, -0.8, -1.9]];
+  for (const [x, z, ry] of spots) {
+    const w = dressModel(gltf.scene.clone(true), 0.8);
+    w.position.set(x, 0, z); w.rotation.y = ry;
+    scene.add(w);
+  }
+  if (world.eventWheelchair) {
+    world.eventWheelchair.children.forEach(c => { c.visible = false; });
+    const w = dressModel(gltf.scene.clone(true), 0.8);
+    w.rotation.y = Math.PI / 2;
+    world.eventWheelchair.add(w);
+  }
+  window.__wheelchairLoaded = true;
+}, undefined, () => {});
+
 let hauntTimer = DEMO ? 99999 : 18, faceInFaceTimer = 75, faceInFaceUntil = 0;
 
 window.__boot?.(62, 'جارٍ إطفاء الأنوار…');
 // flashlight (materials-lighting: one shadow-casting spot, fitted shadow camera)
-const flash = new THREE.SpotLight(0xfff2d8, 55, 27, 0.47, 0.5, 1.55);
+const flash = new THREE.SpotLight(0xffe9c4, 68, 27, 0.46, 0.42, 1.6);
 flash.castShadow = Q.shadows;
 if (Q.shadows) {
   flash.shadow.mapSize.set(Q.shadowMap, Q.shadowMap);
@@ -616,7 +668,7 @@ function tick() {
   playerGlow.intensity = player.flashlightOn ? 1.2 : 0.55;
 
   // forest fog is thinner so moon/trees read; hospital fog stays suffocating
-  const targetFog = pos.z > 13.2 ? 0.020 : (qualityName === 'low' ? 0.055 : 0.042);
+  const targetFog = pos.z > 13.2 ? 0.017 : (qualityName === 'low' ? 0.062 : 0.048);
   scene.fog.density = L.damp(scene.fog.density, targetFog, 1.2, dt);
   renderer.render(scene, camera);
 }

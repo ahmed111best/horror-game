@@ -69,39 +69,39 @@ function cracks(ctx, s, n) {
 }
 export function makeTextures() {
   const wall = canvasTex(512, (ctx, s) => {
-    ctx.fillStyle = '#8b9184'; ctx.fillRect(0, 0, s, s);            // sickly pale green plaster
+    ctx.fillStyle = '#4c554c'; ctx.fillRect(0, 0, s, s);            // sickly pale green plaster
     for (let i = 0; i < 2600; i++) { ctx.fillStyle = `rgba(${rnd(90, 150)|0},${rnd(95, 150)|0},${rnd(80, 125)|0},0.16)`; ctx.fillRect(Math.random() * s, Math.random() * s, 3, 3); }
     // lower tile band (hospital wainscot)
     const bandY = s * 0.62;
-    ctx.fillStyle = '#5d6b63'; ctx.fillRect(0, bandY, s, s - bandY);
+    ctx.fillStyle = '#2e3d36'; ctx.fillRect(0, bandY, s, s - bandY);
     ctx.strokeStyle = 'rgba(20,26,22,0.8)'; ctx.lineWidth = 2;
     for (let x = 0; x <= s; x += 64) { ctx.beginPath(); ctx.moveTo(x, bandY); ctx.lineTo(x, s); ctx.stroke(); }
     for (let y = bandY; y <= s; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(s, y); ctx.stroke(); }
     ctx.fillStyle = 'rgba(35,42,36,0.9)'; ctx.fillRect(0, bandY - 5, s, 6);
-    grime(ctx, s, 26, 0.30); streaks(ctx, s, 20); cracks(ctx, s, 6);
+    grime(ctx, s, 70, 0.55); streaks(ctx, s, 46); cracks(ctx, s, 14);
     // peeling paint patches
     for (let i = 0; i < 10; i++) { ctx.fillStyle = 'rgba(105,100,88,0.85)'; ctx.beginPath(); ctx.ellipse(Math.random() * s, Math.random() * s * 0.6, rnd(8, 34), rnd(5, 18), Math.random() * 3, 0, 7); ctx.fill(); }
   });
   const floor = canvasTex(512, (ctx, s) => {
     const tile = s / 4;
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
-      ctx.fillStyle = (i + j) % 2 ? '#565b55' : '#767b72';
+      ctx.fillStyle = (i + j) % 2 ? '#2c302c' : '#454a44';
       ctx.fillRect(i * tile, j * tile, tile, tile);
       for (let k = 0; k < 240; k++) { ctx.fillStyle = `rgba(30,32,28,${Math.random() * 0.25})`; ctx.fillRect(i * tile + Math.random() * tile, j * tile + Math.random() * tile, 2, 2); }
     }
     ctx.strokeStyle = 'rgba(18,20,17,0.9)'; ctx.lineWidth = 3;
     for (let i = 0; i <= 4; i++) { ctx.beginPath(); ctx.moveTo(i * tile, 0); ctx.lineTo(i * tile, s); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, i * tile); ctx.lineTo(s, i * tile); ctx.stroke(); }
-    grime(ctx, s, 40, 0.55); cracks(ctx, s, 4);
+    grime(ctx, s, 80, 0.7); cracks(ctx, s, 10);
   });
   const ceil = canvasTex(256, (ctx, s) => {
-    ctx.fillStyle = '#6d6f68'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#3a3c38'; ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 1500; i++) { ctx.fillStyle = `rgba(40,40,36,${Math.random() * 0.3})`; ctx.fillRect(Math.random() * s, Math.random() * s, 2, 2); }
     ctx.strokeStyle = 'rgba(30,30,28,0.9)'; ctx.lineWidth = 4; ctx.strokeRect(0, 0, s, s);
     grime(ctx, s, 14, 0.6); // water stains
     for (let i = 0; i < 5; i++) { ctx.strokeStyle = 'rgba(90,72,40,0.5)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(Math.random() * s, Math.random() * s, rnd(14, 44), 0, 7); ctx.stroke(); }
   });
   const door = canvasTex(256, (ctx, s) => {
-    ctx.fillStyle = '#4e5a54'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#2c3833'; ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 900; i++) { ctx.fillStyle = `rgba(20,26,22,${Math.random() * 0.3})`; ctx.fillRect(Math.random() * s, Math.random() * s, 2, 6); }
     ctx.strokeStyle = 'rgba(16,20,17,0.85)'; ctx.lineWidth = 5;
     ctx.strokeRect(s * 0.14, s * 0.08, s * 0.72, s * 0.36);
@@ -110,7 +110,7 @@ export function makeTextures() {
     grime(ctx, s, 18, 0.5); streaks(ctx, s, 6);
   });
   const concrete = canvasTex(256, (ctx, s) => {
-    ctx.fillStyle = '#555650'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#333431'; ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 3200; i++) { const v = rnd(55, 115)|0; ctx.fillStyle = `rgba(${v},${v},${v - 4},0.35)`; ctx.fillRect(Math.random() * s, Math.random() * s, 2, 2); }
     grime(ctx, s, 30, 0.65); streaks(ctx, s, 12); cracks(ctx, s, 7);
   });
@@ -126,11 +126,17 @@ export function makeTextures() {
     grime(ctx, s, 10, 0.35);
   });
   const sheet = canvasTex(256, (ctx, s) => {
-    ctx.fillStyle = '#9aa092'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#6d7264'; ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 50; i++) { ctx.strokeStyle = `rgba(90,95,85,${rnd(0.1, 0.35)})`; ctx.lineWidth = rnd(2, 7); ctx.beginPath(); const y = Math.random() * s; ctx.moveTo(0, y); ctx.lineTo(s, y + rnd(-24, 24)); ctx.stroke(); }
     grime(ctx, s, 22, 0.45);
   });
-  return { wall, floor, ceil, door, concrete, metal, wood, sheet };
+  const ground = canvasTex(512, (ctx, s) => {
+    ctx.fillStyle = '#18241a'; ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 9000; i++) { const v = rnd(14, 58)|0; ctx.fillStyle = `rgba(${v*0.7|0},${v},${v*0.6|0},0.5)`; ctx.fillRect(Math.random()*s, Math.random()*s, rnd(1,4), rnd(2,9)); }
+    for (let i = 0; i < 700; i++) { ctx.fillStyle = `rgba(${rnd(60,105)|0},${rnd(45,70)|0},26,0.35)`; ctx.beginPath(); ctx.ellipse(Math.random()*s, Math.random()*s, rnd(2,7), rnd(1,3), Math.random()*3, 0, 7); ctx.fill(); }
+    grime(ctx, s, 50, 0.6);
+  });
+  return { wall, floor, ceil, door, concrete, metal, wood, sheet, ground };
 }
 
 function signTexture(text, bg = '#1d2422', fg = '#cfd6c9') {
@@ -584,11 +590,12 @@ export function buildWorld(scene, quality) {
   // Gate path from exit door (x=-16,z=13) through forest to escape gate (z=68).
   // Instanced trees/rocks for performance; shrine holds the forest key.
   const forest = new THREE.Group(); group.add(forest);
-  const groundMat = new THREE.MeshStandardMaterial({ color: 0x1e3226, roughness: 1 });
+  const groundMat = new THREE.MeshStandardMaterial({ map: tex.ground, bumpMap: tex.ground, bumpScale: 0.5, color: 0xb8c4b2, roughness: 1 });
+  tex.ground.repeat.set(26, 17);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(96, 62), groundMat);
   ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.02, 44);
   ground.receiveShadow = true; forest.add(ground);
-  const pathMat = new THREE.MeshStandardMaterial({ color: 0x3d3a2f, roughness: 1 });
+  const pathMat = new THREE.MeshStandardMaterial({ map: tex.concrete, color: 0x6a6455, roughness: 1 });
   const path = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 56), pathMat);
   path.rotation.x = -Math.PI / 2; path.position.set(-16, 0.005, 41);
   path.receiveShadow = true; forest.add(path);
@@ -602,7 +609,7 @@ export function buildWorld(scene, quality) {
   const moonHalo = new THREE.Mesh(new THREE.SphereGeometry(4.6, 20, 16),
     new THREE.MeshBasicMaterial({ color: 0x8fa8c8, transparent: true, opacity: 0.16, fog: false }));
   moonHalo.position.copy(moon.position); forest.add(moonHalo);
-  const moonLight = new THREE.DirectionalLight(0x9db8d8, 1.25);
+  const moonLight = new THREE.DirectionalLight(0x8fb0d8, 2.6);
   moonLight.position.set(30, 40, 70); forest.add(moonLight);
   const starGeo = new THREE.BufferGeometry();
   const starPos = new Float32Array(420 * 3);
@@ -615,8 +622,8 @@ export function buildWorld(scene, quality) {
   forest.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xcdd9ea, size: 0.35, fog: false, transparent: true, opacity: 0.85 })));
   // instanced dead pines: trunk + 2 canopy cones + bare branches via cone
   const treeCount = 170;
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x241a12, roughness: 1 });
-  const canopyMat = new THREE.MeshStandardMaterial({ color: 0x173423, roughness: 1 });
+  const trunkMat = new THREE.MeshStandardMaterial({ map: tex.wood, color: 0x5a4a3a, roughness: 1 });
+  const canopyMat = new THREE.MeshStandardMaterial({ color: 0x1c3a2a, roughness: 1, flatShading: true });
   const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.30, 4.6, 7), trunkMat, treeCount);
   const canopies = new THREE.InstancedMesh(new THREE.ConeGeometry(1.7, 5.2, 8), canopyMat, treeCount);
   const canopies2 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.15, 3.6, 8), canopyMat, treeCount);
@@ -652,6 +659,37 @@ export function buildWorld(scene, quality) {
     rocks.setMatrixAt(i, dummy.matrix);
   }
   forest.add(rocks);
+  // drifting ground-fog sheets + dead grass tufts + bare branch silhouettes
+  const fogTexC = document.createElement('canvas'); fogTexC.width = fogTexC.height = 128;
+  const fctx = fogTexC.getContext('2d');
+  const fg = fctx.createRadialGradient(64, 64, 4, 64, 64, 64);
+  fg.addColorStop(0, 'rgba(190,205,220,0.55)'); fg.addColorStop(1, 'rgba(190,205,220,0)');
+  fctx.fillStyle = fg; fctx.fillRect(0, 0, 128, 128);
+  const fogTex = new THREE.CanvasTexture(fogTexC);
+  const fogMat = new THREE.SpriteMaterial({ map: fogTex, transparent: true, opacity: 0.22, depthWrite: false });
+  for (let i = 0; i < 42; i++) {
+    const sp = new THREE.Sprite(fogMat);
+    sp.position.set((Math.random()-0.5)*88, 0.5 + Math.random()*1.6, 15 + Math.random()*56);
+    sp.scale.set(7 + Math.random()*10, 2.2 + Math.random()*2.4, 1);
+    forest.add(sp);
+  }
+  const grass = new THREE.InstancedMesh(new THREE.ConeGeometry(0.30, 0.55, 6),
+    new THREE.MeshStandardMaterial({ color: 0x1e3325, roughness: 1, flatShading: true }), 420);
+  for (let i = 0; i < 420; i++) {
+    dummy.position.set((Math.random()-0.5)*92, 0.32, 14 + Math.random()*58);
+    dummy.rotation.set((Math.random()-0.5)*0.5, Math.random()*6.28, (Math.random()-0.5)*0.5);
+    dummy.scale.set(0.6 + Math.random(), 0.5 + Math.random()*0.8, 0.6 + Math.random()); dummy.updateMatrix();
+    grass.setMatrixAt(i, dummy.matrix);
+  }
+  forest.add(grass);
+  const branches = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.015, 0.05, 2.4, 5), trunkMat, 260);
+  for (let i = 0; i < 260; i++) {
+    dummy.position.set((Math.random()-0.5)*92, 2.6 + Math.random()*3.4, 15 + Math.random()*57);
+    dummy.rotation.set((Math.random()-0.5)*1.6, Math.random()*6.28, 0.7 + Math.random()*0.9);
+    dummy.scale.setScalar(0.7 + Math.random()*1.1); dummy.updateMatrix();
+    branches.setMatrixAt(i, dummy.matrix);
+  }
+  forest.add(branches);
   const effigies = [];
   const stickMat = new THREE.MeshStandardMaterial({ color: 0x1c140d, roughness: 1 });
   for (const [ex, ez] of [[-19, 26], [-13, 38], [-20, 47], [-11, 58], [-26, 50], [6, 30], [-34, 60]]) {
