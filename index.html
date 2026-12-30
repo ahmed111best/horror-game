@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>المستشفى المهجور — لعبة رعب</title>
+<meta name="description" content="لعبة رعب ويب: مستشفى مهجور، ٣ مفاتيح، وكيان يطاردك في الظلام.">
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- atmosphere overlays -->
+<div id="vignette"></div>
+<div id="grain"></div>
+<div id="damage-flash"></div>
+<div id="sanity-pulse"></div>
+<div id="fade-black"></div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="objective"><span id="objective-text"></span></div>
+  <div id="counters">
+    <span id="c-keys" title="المفاتيح">🗝️ ٠/٣</span>
+    <span id="c-files" title="الملفات">🗂️ ٠/٥</span>
+  </div>
+  <canvas id="minimap" width="132" height="92"></canvas>
+  <div id="crosshair"></div>
+  <div id="interact" class="hidden"></div>
+  <div id="toast" class="hidden"></div>
+  <div id="room-name"></div>
+  <div id="bars">
+    <div class="bar-row"><span class="bar-label">❤️</span><div class="bar"><div id="bar-hp" class="fill hp"></div></div></div>
+    <div class="bar-row"><span class="bar-label">🧠</span><div class="bar"><div id="bar-sanity" class="fill sanity"></div></div></div>
+    <div class="bar-row"><span class="bar-label">🏃</span><div class="bar"><div id="bar-stamina" class="fill stamina"></div></div></div>
+    <div class="bar-row"><span class="bar-label">🔦</span><div class="bar"><div id="bar-battery" class="fill battery"></div></div></div>
+  </div>
+</div>
+
+<!-- touch controls -->
+<div id="touch-ui" class="hidden">
+  <div id="joystick"><div id="joy-knob"></div></div>
+  <div id="touch-buttons">
+    <button id="btn-interact" class="tbtn big">✋<small>تفاعل</small></button>
+    <button id="btn-flash" class="tbtn">🔦<small>كشاف</small></button>
+    <button id="btn-run" class="tbtn">🏃<small>جري</small></button>
+    <button id="btn-crouch" class="tbtn">🧎<small>انحناء</small></button>
+  </div>
+</div>
+
+<!-- main menu -->
+<div id="menu">
+  <div class="menu-card">
+    <div class="menu-cross">✚</div>
+    <h1>المستشفى المهجور</h1>
+    <p class="tagline">أُغلق المستشفى قبل ثلاثين عامًا بعد «حادثة» لم تُدوَّن في أي سجل…<br>
+    استيقظتَ في الاستقبال، والباب مقفل بثلاثة أقفال. المفاتيح موزّعة في مكتب المدير والمشرحة والقبو.<br>
+    اجمعها واخرج قبل أن يجدك <b>الكيان</b> — فهو يسمع خطواتك، ويكره نور كشافك.</p>
+    <div class="warn">🎧 يُنصح بالسماعات لتجربة مرعبة كاملة &nbsp;•&nbsp; ⚠️ تحتوي اللعبة على وميض وأصوات مفاجئة — لا تلعب إن كنت حساسًا للوميض.</div>
+    <label class="opt-row">
+      <span>الجودة</span>
+      <select id="quality-select">
+        <option value="auto">تلقائية (موصى بها)</option>
+        <option value="low">خفيفة — لاب قديم / فون ضعيف</option>
+        <option value="medium">متوسطة</option>
+        <option value="high">عالية</option>
+      </select>
+    </label>
+    <label class="opt-row check">
+      <input type="checkbox" id="reduce-horror">
+      <span>تقليل الرعب <small>(أحداث أهدأ، أصوات أخف، مطاردات أقل)</small></span>
+    </label>
+    <label class="opt-row">
+      <span>الصوت</span>
+      <input type="range" id="volume" min="0" max="100" value="85">
+    </label>
+    <button id="start-btn" disabled>جارٍ التحميل…</button>
+    <div class="controls-help">
+      <div><b>كمبيوتر:</b> WASD / الأسهم للحركة • الماوس للنظر • Shift جري • Ctrl / C انحناء وتسلل • E تفاعل • F كشاف</div>
+      <div><b>فون:</b> عصا يسار للحركة • اسحب يمين الشاشة للنظر • أزرار للتفاعل والكشاف والجري والانحناء</div>
+      <div class="hint">الانحناء يجعلك صامتًا تقريبًا. الجري يُسمَع من بعيد. الظلام يأكل عقلك… والبطاريات تنفد.</div>
+    </div>
+  </div>
+</div>
+
+<!-- pause / end screens -->
+<div id="pause" class="overlay hidden">
+  <div class="menu-card small">
+    <h2>إيقاف مؤقت</h2>
+    <p>الكيان ينتظر…</p>
+    <button id="resume-btn">متابعة</button>
+    <button id="restart-btn" class="ghost">البدء من جديد</button>
+  </div>
+</div>
+<div id="end" class="overlay hidden">
+  <div class="menu-card small">
+    <h2 id="end-title"></h2>
+    <p id="end-text"></p>
+    <p id="end-stats" class="stats"></p>
+    <button id="again-btn">العب مجددًا</button>
+  </div>
+</div>
+
+<!-- loading: never hangs — progress + watchdog + low-quality escape -->
+<div id="loading">
+  <div class="load-card">
+    <div class="menu-cross pulse">✚</div>
+    <div id="load-msg">جارٍ فتح أبواب المستشفى…</div>
+    <div class="load-bar"><div id="load-fill"></div></div>
+    <div id="load-pct">٠٪</div>
+    <div id="load-error" class="hidden">
+      <p>⚠️ تأخر التحميل أكثر من المعتاد. ربما الجهاز بطيء أو حدث خطأ.</p>
+      <button id="load-low-btn">تشغيل بجودة خفيفة</button>
+      <button id="load-retry-btn" class="ghost">إعادة المحاولة</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// Boot watchdog (classic script, runs even if the module fails to load).
+(function () {
+  var ready = false, pct = 5;
+  var fill = document.getElementById('load-fill'), pctEl = document.getElementById('load-pct'),
+      msg = document.getElementById('load-msg'), err = document.getElementById('load-error');
+  var ar = function (n) { return String(n).replace(/\d/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'[d]; }); };
+  function render() { fill.style.width = pct + '%'; pctEl.textContent = ar(Math.round(pct)) + '٪'; }
+  render();
+  var creep = setInterval(function () { if (!ready && pct < 88) { pct += (88 - pct) * 0.06; render(); } }, 240);
+  window.__boot = function (p, m) {
+    pct = Math.max(pct, p); if (m) msg.textContent = m; render();
+    if (p >= 100) { ready = true; clearInterval(creep); }
+  };
+  window.__bootError = function (m) {
+    clearInterval(creep);
+    msg.textContent = m || 'حدث خطأ أثناء التحميل.';
+    err.classList.remove('hidden');
+  };
+  setTimeout(function () { if (!ready) err.classList.remove('hidden'); }, 9000);
+  document.getElementById('load-low-btn').onclick = function () {
+    try { localStorage.setItem('horror-quality', 'low'); } catch (e) {}
+    location.search = '?quality=low';
+  };
+  document.getElementById('load-retry-btn').onclick = function () { location.reload(); };
+  window.addEventListener('error', function (e) {
+    if (!ready && e.message) window.__bootError('خطأ: ' + e.message);
+  });
+})();
+</script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
