@@ -331,6 +331,28 @@ export function buildWorld(scene, quality) {
     stain: new THREE.MeshStandardMaterial({ color: 0x2a1712, roughness: 0.35, transparent: true, opacity: 0.55 }), // old dark stains, not gore
   };
   tex.floor.repeat.set(20, 13); tex.ceil.repeat.set(20, 13);
+  // Ready-made CC0 PBR textures (ambientCG, assets/textures/LICENSES.md) swap
+  // in over the procedural canvas maps once loaded; procedural = instant fallback.
+  const texLoader = new THREE.TextureLoader();
+  function applyPBR(mat, name, rx = 1, ry = 1, tint = 0xffffff) {
+    const load = (suffix, srgb) => {
+      const t = texLoader.load(`assets/textures/${name}${suffix}.jpg`, () => { mat.needsUpdate = true; });
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 4;
+      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    };
+    mat.map = load('', true);
+    mat.normalMap = load('-normal', false);
+    mat.roughnessMap = load('-rough', false);
+    mat.bumpMap = null; mat.color.set(tint); mat.needsUpdate = true;
+    return mat;
+  }
+  applyPBR(M.wall, 'wall', 1, 1, 0x8f9a8c);
+  applyPBR(M.concrete, 'wall', 2, 1, 0x6d7268);
+  applyPBR(M.floor, 'floor', 16, 11, 0x7e857c);
+  applyPBR(M.metal, 'metal', 1, 1, 0x9aa19c);
+  applyPBR(M.wood, 'wood', 1, 1, 0x8a7a68);
+  applyPBR(M.door, 'wood', 1, 1, 0x5f6d63);
 
   const colliders = [];   // {minX,maxX,minZ,maxZ} for player/monster/LOS
   // Ready-made CC0 models (Kenney / Poly Haven, see README) replace the
@@ -380,7 +402,7 @@ export function buildWorld(scene, quality) {
   function wallMatFor(bucket) {
     if (!wallMats.has(bucket)) {
       const t = tex.wall.clone(); t.needsUpdate = true; t.repeat.set(bucket, 1);
-      wallMats.set(bucket, new THREE.MeshStandardMaterial({ map: t, bumpMap: t, bumpScale: 0.18, roughness: 0.94 }));
+      wallMats.set(bucket, applyPBR(new THREE.MeshStandardMaterial({ map: t, roughness: 0.94 }), 'wall', bucket, 1, 0x8f9a8c));
     }
     return wallMats.get(bucket);
   }
@@ -813,7 +835,7 @@ export function buildWorld(scene, quality) {
   const rng = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const rr = (a, b) => a + rng() * (b - a);
 
-  const groundMat = new THREE.MeshStandardMaterial({ map: tex.ground, bumpMap: tex.ground, bumpScale: 0.22, color: 0xa9b29a, roughness: 1 });
+  const groundMat = applyPBR(new THREE.MeshStandardMaterial({ map: tex.ground, roughness: 1 }), 'dirt', 26, 17, 0x5e5c4c);
   tex.ground.repeat.set(24, 16);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(104, 68), groundMat);
   ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.02, 45);
@@ -930,7 +952,7 @@ export function buildWorld(scene, quality) {
   const farCrownGeo = jitter(new THREE.ConeGeometry(1.85, 6.9, 7, 3), 0.42, 0.45);
   farCrownGeo.translate(0, 6.7, 0);
 
-  const barkMat = new THREE.MeshStandardMaterial({ map: tex.bark, bumpMap: tex.bark, bumpScale: 0.3, color: 0xe2d2ba, roughness: 1 });
+  const barkMat = applyPBR(new THREE.MeshStandardMaterial({ map: tex.bark, roughness: 1 }), 'bark', 2, 2, 0xb8a88e);
   tex.bark.repeat.set(2, 2);
   const branchMat = new THREE.MeshStandardMaterial({ map: tex.bark, color: 0xc4b096, roughness: 1 });
   const boughMat = new THREE.MeshStandardMaterial({ color: 0x20362a, roughness: 1, flatShading: true });
@@ -1334,6 +1356,73 @@ export function buildWorld(scene, quality) {
           if (swap.hide) swap.hide.visible = false;
         }
       });
+    }
+  }
+  // ---- atmosphere: drifting dust/spores, wet puddles, cobwebs, hanging cables ----
+  {
+    const N = quality.propDetail === 0 ? 350 : 900;
+    const posArr = new Float32Array(N * 3), seed = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const forest = i % 3 === 0;
+      posArr[i * 3] = forest ? rnd(-44, 44) : rnd(-19.5, 19.5);
+      posArr[i * 3 + 1] = rnd(0.15, forest ? 5.5 : 3.0);
+      posArr[i * 3 + 2] = forest ? rnd(14, 66) : rnd(-12.5, 12.5);
+      seed[i] = Math.random() * 100;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+    const dustMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: `attribute float aSeed; uniform float uTime; varying float vA;
+        void main(){ vec3 p = position;
+          p.x += sin(uTime*0.11 + aSeed)*0.55; p.y += sin(uTime*0.07 + aSeed*1.7)*0.28;
+          p.z += cos(uTime*0.09 + aSeed*0.6)*0.55;
+          vec4 mv = modelViewMatrix * vec4(p,1.0);
+          vA = smoothstep(16.0, 3.0, -mv.z) * (0.35 + 0.65*fract(aSeed*0.37));
+          gl_PointSize = (140.0 / max(1.0,-mv.z)) * 0.028 * (0.7+fract(aSeed*0.13));
+          gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying float vA;
+        void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c);
+          float a = smoothstep(0.5, 0.0, d) * vA * 0.16;
+          gl_FragColor = vec4(vec3(0.82,0.80,0.72), a); }`,
+    });
+    const dust = new THREE.Points(geo, dustMat);
+    dust.frustumCulled = false;
+    dust.onBeforeRender = () => { dustMat.uniforms.uTime.value = performance.now() / 1000; };
+    group.add(dust);
+
+    const puddleMat = new THREE.MeshStandardMaterial({ color: 0x2a3f52, roughness: 0.05, metalness: 0.7, transparent: true, opacity: 0.72 });
+    const puddleGeo = new THREE.CircleGeometry(1, 26);
+    for (const [x, z, s] of [[-8, 0.4, 1.5], [5, -0.6, 1.1], [14, 0.8, 1.8], [-16, 5, 1.3], [8, -7, 1.0],
+      [-16.2, 24, 2.2], [-15.4, 38, 2.8], [-16.6, 52, 2.4], [-24, 44, 1.9], [-6, 58, 2.1]]) {
+      const p = new THREE.Mesh(puddleGeo, puddleMat);
+      p.rotation.x = -Math.PI / 2; p.position.set(x, 0.012, z); p.scale.set(s*0.55, s*0.55*rnd(0.55,0.8), 1);
+      p.receiveShadow = true; group.add(p);
+    }
+    const webTex = canvasTex(256, (ctx, s) => {
+      ctx.clearRect(0, 0, s, s); ctx.strokeStyle = 'rgba(205,210,205,0.5)'; ctx.lineWidth = 1;
+      for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI / 2;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * s, Math.sin(a) * s); ctx.stroke(); }
+      for (let r = 22; r < s; r += 20) { ctx.beginPath();
+        for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI / 2, sag = r * (1 - 0.09 * Math.sin((i % 2) * Math.PI));
+          const x = Math.cos(a) * sag, y = Math.sin(a) * sag; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke(); }
+    }, false);
+    const webMat = new THREE.MeshBasicMaterial({ map: webTex, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
+    const webGeo = new THREE.PlaneGeometry(1.5, 1.5);
+    for (const [x, y, z, ry] of [[-19.7, 2.6, -1.6, 0.7], [19.7, 2.6, 1.6, -2.4], [-4.2, 2.7, -12.7, 0.5],
+      [12.2, 2.7, 12.7, -2.6], [-12.2, 2.65, 1.9, 2.8], [4.2, 2.7, -1.9, -0.6]]) {
+      const w = new THREE.Mesh(webGeo, webMat);
+      w.position.set(x, y, z); w.rotation.set(0.5, ry, 0.4); group.add(w);
+    }
+    const cableMat = new THREE.MeshStandardMaterial({ color: 0x111312, roughness: 0.65, metalness: 0.3 });
+    for (const [x, z, len] of [[-10, 0, 1.5], [2, 0.6, 1.9], [11, -0.4, 1.3], [-16, 7, 1.6], [16, -7, 1.4]]) {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(x, 3.2, z), new THREE.Vector3(x + 0.14, 3.2 - len * 0.6, z + 0.08),
+        new THREE.Vector3(x - 0.1, 3.2 - len, z - 0.05), new THREE.Vector3(x + 0.22, 3.2 - len * 0.92, z + 0.12)]);
+      const cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.018, 5), cableMat);
+      cable.castShadow = true; group.add(cable);
     }
   }
   return {

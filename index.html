@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>المستشفى المهجور — لعبة رعب</title>
 <meta name="description" content="لعبة رعب ويب: مستشفى مهجور، ٣ مفاتيح، وكيان يطاردك في الظلام.">
+<meta name="theme-color" content="#050607">
 <link rel="stylesheet" href="styles.css">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.min.js" } }
@@ -22,21 +23,21 @@
 
 <!-- HUD -->
 <div id="hud" class="hidden">
-  <div id="objective"><span id="objective-text"></span></div>
+  <div id="objective"><span class="objective-tag">الهدف</span><span id="objective-text"></span></div>
   <div id="counters">
-    <span id="c-keys" title="المفاتيح">🗝️ ٠/٣</span>
-    <span id="c-files" title="الملفات">🗂️ ٠/٥</span>
+    <span class="counter" title="المفاتيح"><small>المفاتيح</small><b id="c-keys">🗝️ ٠/٣</b></span>
+    <span class="counter" title="الملفات"><small>الملفات</small><b id="c-files">🗂️ ٠/٥</b></span>
   </div>
-  <canvas id="minimap" width="132" height="92"></canvas>
+  <div id="minimap-wrap"><span class="minimap-tag">الخريطة</span><canvas id="minimap" width="132" height="92"></canvas></div>
   <div id="crosshair"></div>
   <div id="interact" class="hidden"></div>
-  <div id="toast" class="hidden"></div>
+  <div id="toast" class="hidden" role="status" aria-live="polite"></div>
   <div id="room-name"></div>
   <div id="bars">
-    <div class="bar-row"><span class="bar-label">❤️</span><div class="bar"><div id="bar-hp" class="fill hp"></div></div></div>
-    <div class="bar-row"><span class="bar-label">🧠</span><div class="bar"><div id="bar-sanity" class="fill sanity"></div></div></div>
-    <div class="bar-row"><span class="bar-label">🏃</span><div class="bar"><div id="bar-stamina" class="fill stamina"></div></div></div>
-    <div class="bar-row"><span class="bar-label">🔦</span><div class="bar"><div id="bar-battery" class="fill battery"></div></div></div>
+    <div class="bar-row"><span class="bar-label">❤️</span><span class="bar-name">الصحة</span><div class="bar"><div id="bar-hp" class="fill hp"></div></div></div>
+    <div class="bar-row"><span class="bar-label">🧠</span><span class="bar-name">العقل</span><div class="bar"><div id="bar-sanity" class="fill sanity"></div></div></div>
+    <div class="bar-row"><span class="bar-label">🏃</span><span class="bar-name">الطاقة</span><div class="bar"><div id="bar-stamina" class="fill stamina"></div></div></div>
+    <div class="bar-row"><span class="bar-label">🔦</span><span class="bar-name">البطارية</span><div class="bar"><div id="bar-battery" class="fill battery"></div></div></div>
   </div>
 </div>
 
@@ -55,7 +56,9 @@
 <div id="menu">
   <div class="menu-card">
     <div class="menu-cross">✚</div>
+    <div class="eyebrow">ملف رقم ١٣ — أرشيف المستشفى • لا يُفتح بعد منتصف الليل</div>
     <h1>المستشفى المهجور</h1>
+    <div class="rule" aria-hidden="true"><span></span>✚<span></span></div>
     <p class="tagline">أُغلق المستشفى قبل ثلاثين عامًا بعد «حادثة» لم تُدوَّن في أي سجل…<br>
     استيقظتَ في الاستقبال، وبوابة الهروب في آخر الغابة مقفلة بثلاثة أقفال. المفاتيح في مكتب المدير والمشرحة ومذبح الغابة المظلمة.<br>
     اجمعها واهرب قبل أن يجدك <b>الكيان</b> — فهو يسمع خطواتك، ويكره نور كشافك. وانتبه للعيون بين الشجر…</p>
@@ -77,18 +80,20 @@
       <span>الصوت</span>
       <input type="range" id="volume" min="0" max="100" value="85">
     </label>
-    <button id="start-btn" disabled>جارٍ التحميل…</button>
+    <button id="start-btn" type="button" disabled>جارٍ التحميل…</button>
     <div class="controls-help">
       <div><b>كمبيوتر:</b> WASD / الأسهم للحركة • الماوس للنظر • Shift جري • Ctrl / C انحناء وتسلل • E تفاعل • F كشاف • G وضع الكشاف (واسع/مركز/ستروب)</div>
       <div><b>فون:</b> عصا يسار للحركة • اسحب يمين الشاشة للنظر • أزرار للتفاعل والجري والانحناء • ضغطة كشاف تشغيل، وضغطتان تبديل الوضع</div>
       <div class="hint">الانحناء يجعلك صامتًا تقريبًا. الجري يُسمَع من بعيد. الظلام يأكل عقلك… والبطاريات تنفد.</div>
     </div>
+    <div class="menu-foot">تعمل على الفون واللاب — الجودة الخفيفة لأي جهاز قديم</div>
   </div>
 </div>
 
 <!-- pause / end screens -->
 <div id="pause" class="overlay hidden">
   <div class="menu-card small">
+    <div class="eyebrow">المستشفى المهجور</div>
     <h2>إيقاف مؤقت</h2>
     <p>الكيان ينتظر…</p>
     <button id="resume-btn">متابعة</button>
@@ -149,6 +154,7 @@
   });
 })();
 </script>
+<noscript><div style="position:fixed;inset:0;background:#050607;color:#e6ddc9;display:flex;align-items:center;justify-content:center;font-family:Tahoma,sans-serif;padding:20px;text-align:center">هذه اللعبة تحتاج تفعيل JavaScript لتعمل.</div></noscript>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

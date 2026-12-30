@@ -1,5 +1,5 @@
 // The Entity v2: ~2.9m of wrong anatomy. Asymmetric, hunched, elongated neck,
-// head cocked at an impossible angle, huge hollow uneven eyes, a vertical
+// head cocked at an impossible angle, small wet uneven eyes in deep sockets, a vertical
 // jaw that unhinges, arms of different lengths ending in too many fingers,
 // visible ribs and spine knobs, legs that bend the wrong way when it crawls.
 // No gore — dread is silhouette, face, contortion and sound.
@@ -26,7 +26,9 @@ export function buildMonster() {
   const skinMat = new THREE.MeshStandardMaterial({ color: 0x8d816c, roughness: 0.42, metalness: 0.02 });
   const boneMat = new THREE.MeshStandardMaterial({ color: 0xa79a7e, roughness: 0.45 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x010101, roughness: 1 });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x7a0f04, emissiveIntensity: 1.4, roughness: 1 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x1a0503, emissive: 0x8f1405, emissiveIntensity: 1.4, roughness: 0.35 });
+  const scleraMat = new THREE.MeshStandardMaterial({ color: 0xcfc8b4, roughness: 0.22 }); // wet eyeball white
+  const pupilMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.15 });
 
   const body = new THREE.Group(); g.add(body); // contorts as one wrong spine
 
@@ -80,16 +82,29 @@ export function buildMonster() {
     const cheek = mesh(GEO.sphere, darkMat, 0.055, 0.10, 0.03, s * 0.115, -0.08, 0.125);
     cheek.rotation.z = s * 0.3; headPivot.add(cheek);
   }
-  // huge uneven hollow eyes — left bigger and higher than right
+  // Small, wet, human-proportioned eyes sunk in dark sockets — left a
+  // little bigger and higher than right, never level. Eyeball + red iris +
+  // vertical pupil + catchlight; the smallness against the long skull is
+  // what makes it read as a face instead of a mask.
   const eyes = [];
-  for (const [s, r, y] of [[-1, 0.062, 0.115], [1, 0.047, 0.075]]) {
-    const socket = mesh(GEO.sphere, darkMat, r, r * 1.65, r * 0.6, s * 0.072, y, 0.145);
-    socket.rotation.z = s * -0.18;
+  for (const [s, r, y] of [[-1, 0.030, 0.105], [1, 0.026, 0.082]]) {
+    const socket = mesh(GEO.sphere, darkMat, r * 1.55, r * 1.9, r * 0.7, s * 0.068, y, 0.150);
+    socket.rotation.z = s * -0.16;
     headPivot.add(socket);
-    const pupil = mesh(GEO.sphere, eyeMat, 0.016, 0.026, 0.012, s * 0.072, y - 0.02, 0.178);
-    headPivot.add(pupil); eyes.push(pupil);
+    const eye = new THREE.Group();
+    eye.position.set(s * 0.068, y - 0.004, 0.168);
+    const ball = mesh(GEO.sphere, scleraMat, r, r * 0.92, r * 0.72);
+    const iris = mesh(GEO.sphere, eyeMat, r * 0.46, r * 0.52, r * 0.3, 0, 0, r * 0.62);
+    const pupil = mesh(GEO.sphere, pupilMat, r * 0.20, r * 0.34, r * 0.16, 0, 0, r * 0.86);
+    const glint = mesh(GEO.sphere, new THREE.MeshBasicMaterial({ color: 0xf4f7ff }), r * 0.13, r * 0.13, r * 0.08, -r * 0.34, r * 0.38, r * 0.92);
+    eye.add(ball, iris, pupil, glint);
+    eye.userData.base = { x: eye.position.x, y: eye.position.y };
+    headPivot.add(eye); eyes.push(eye);
+    // heavy lid pressing over the top of the eyeball
+    const lid = mesh(GEO.sphere, skinMat, r * 1.25, r * 0.55, r * 0.8, s * 0.068, y + r * 0.95, 0.162);
+    lid.rotation.z = s * -0.2; headPivot.add(lid);
     // black tear streak running down from each eye
-    const streak = mesh(GEO.capsule, darkMat, 0.007, 0.045, 0.005, s * 0.075, y - 0.20, 0.148);
+    const streak = mesh(GEO.capsule, darkMat, 0.006, 0.05, 0.005, s * 0.070, y - 0.19, 0.150);
     streak.rotation.z = s * 0.10; headPivot.add(streak);
   }
   // nostril slits
@@ -190,6 +205,16 @@ const twitchAt = (t, seed) => {
   return (v - Math.floor(v)) > 0.965 ? 1 : 0;
 };
 
+// Smooth snap burst: 0 most of the time, then a fast rise, brief hold and
+// release — a head cocking to a new angle in ~0.25s, without popping.
+// rate = bursts/sec average spacing (phase is seed-offset per joint).
+const burst = (t, rate, seed) => {
+  const ph = (t * rate + seed * 0.6180339887) % 1;
+  if (ph > 0.16) return 0;
+  const k = ph / 0.16;
+  return Math.sin(Math.min(1, k) * Math.PI) ** 0.7;
+};
+
 // t: time, speed: move speed, hunting: bool. Contortion scales with hunting:
 // stalking = slow sway + head cocked; hunting = lurching crawl-gallop, jaw
 // unhinged, arms reaching and clawing, head snapping side to side.
@@ -198,57 +223,87 @@ export function animateMonster(m, t, speed, hunting) {
   const moving = speed > 0.1;
   const hunt = hunting ? 1 : 0;
   const gait = moving ? t * (hunting ? 9.5 : 3.4) : t * 0.9;
+  if (m._auraBase === undefined) m._auraBase = m.aura.intensity; // respect main.js dimming (apparition)
 
-  // lurching vertical bob — uneven, like it throws its weight wrong
-  g.position.y = moving
-    ? Math.abs(Math.sin(gait)) * (hunting ? 0.11 : 0.05) + Math.sin(gait * 0.5) * 0.03
-    : Math.sin(t * 0.8) * 0.025;
-  // whole-body contortion: spine twists, hunches deeper when hunting
-  m.body.rotation.z = Math.sin(t * (hunting ? 4.6 : 0.85)) * (hunting ? 0.10 : 0.045) + 0.05;
-  m.body.rotation.x = (hunting ? 0.30 : 0.13) + Math.sin(gait) * (hunting ? 0.09 : 0.03);
-  m.body.rotation.y = Math.sin(t * (hunting ? 2.9 : 0.6)) * (hunting ? 0.08 : 0.07);
+  // Preserve externally-set base height (face-in-face / death lunge offsets):
+  // a big jump in y means main.js re-placed the group, adopt it as the base.
+  if (m._lastY === undefined || Math.abs(g.position.y - m._lastY) > 0.2) m._baseY = g.position.y;
+  // Lurching bob: hunting = gallop with a hang at the top, then a drop;
+  // stalking = slow uneven sway; still = barely breathing, too still.
+  const bob = moving
+    ? (hunting
+      ? Math.pow(Math.abs(Math.sin(gait)), 0.65) * 0.13 + Math.sin(gait * 0.5) * 0.035
+      : Math.abs(Math.sin(gait)) * 0.05 + Math.sin(gait * 0.5) * 0.03)
+    : Math.sin(t * 0.8) * 0.02;
+  g.position.y = m._baseY + bob;
+  m._lastY = g.position.y;
+
+  // --- whole-body contortion (this is what the GLB model inherits, so the
+  // dread lives here, not only in the procedural rig) ---
+  // Head-tilt equivalent: slow roll that snaps to a new wrong angle.
+  const tiltSnap = burst(t, 0.23, 7) * 0.34 - burst(t, 0.17, 3) * 0.26;
+  m.body.rotation.z = Math.sin(t * (hunting ? 4.6 : 0.85)) * (hunting ? 0.11 : 0.05)
+    + 0.05 + tiltSnap * (hunting ? 0.7 : 1);
+  // Forward lunge pulses while hunting; deepening hunch while stalking.
+  const lunge = hunting ? Math.pow(Math.max(0, Math.sin(gait * 0.5)), 3) : 0;
+  m.body.rotation.x = (hunting ? 0.30 : 0.14) + Math.sin(gait) * (hunting ? 0.09 : 0.03) + lunge * 0.16;
+  m.body.position.z = lunge * 0.22; // surges toward you, recoils, surges
+  m.body.position.x = Math.sin(t * (hunting ? 2.3 : 0.55)) * (hunting ? 0.05 : 0.035); // lateral sway
+  m.body.rotation.y = Math.sin(t * (hunting ? 2.9 : 0.6)) * (hunting ? 0.09 : 0.07)
+    + burst(t, 0.31, 11) * 0.18; // torso twists suddenly, head stays on you
   const breathe = 1 + Math.sin(t * (hunting ? 5.2 : 1.6)) * (hunting ? 0.035 : 0.02);
-  m.body.scale.set(breathe, 1, breathe);
+  m.body.scale.set(breathe, 1 + lunge * 0.03, breathe);
 
-  // neck cranes and snaps; head hangs at a broken angle, twitch bursts
-  const snap = twitchAt(Math.floor(t * 7), 3) * 0.85 + twitchAt(Math.floor(t * 5), 9) * -0.6;
-  m.neck.rotation.z = -0.18 + Math.sin(t * 0.7) * 0.14 + snap * 0.35;
-  m.neck.rotation.x = (hunting ? 0.38 : 0.16) + Math.sin(gait * 0.5) * 0.08;
-  m.headPivot.rotation.z = 0.30 + Math.sin(t * 0.55) * 0.20 + snap; // permanently cocked
-  m.headPivot.rotation.y = Math.sin(t * (hunting ? 3.1 : 0.45)) * (hunting ? 0.16 : 0.30) + snap * 0.5;
-  m.headPivot.rotation.x = (hunting ? 0.18 : -0.06) + Math.sin(t * 1.3) * 0.09;
+  // neck cranes and snaps; head hangs at a broken angle, twitch bursts.
+  // Still/stalking: long frozen stretches broken by one fast cock of the head.
+  const snap = burst(t, 0.9, 5) * 0.8 - burst(t, 0.63, 9) * 0.55;
+  m.neck.rotation.z = -0.18 + Math.sin(t * 0.7) * 0.13 + snap * 0.4;
+  m.neck.rotation.x = (hunting ? 0.38 : 0.16) + Math.sin(gait * 0.5) * 0.08 + lunge * 0.12;
+  m.headPivot.rotation.z = 0.30 + Math.sin(t * 0.55) * 0.18 + snap + tiltSnap * 0.6; // permanently cocked
+  m.headPivot.rotation.y = Math.sin(t * (hunting ? 3.1 : 0.45)) * (hunting ? 0.16 : 0.28) + snap * 0.5;
+  m.headPivot.rotation.x = (hunting ? 0.18 : -0.06) + Math.sin(t * 1.3) * 0.09 + lunge * 0.1;
   // jaw unhinges when hunting, chatters when close/stalking
   const chatter = twitchAt(Math.floor(t * 11), 5) * 0.14;
   m.jawPivot.rotation.x = hunting
-    ? -0.38 - Math.sin(t * 7.5) * 0.12
+    ? -0.40 - Math.sin(t * 7.5) * 0.13 - lunge * 0.18
     : -0.10 - Math.sin(t * 1.1) * 0.05 - chatter;
-  m.mouth.scale.y = 0.13 * (hunting ? 1.45 + Math.sin(t * 9) * 0.2 : 1);
-  m.eyeMat.emissiveIntensity = hunting ? 3.4 + Math.sin(t * 13) * 0.8 : 1.4;
-  // pupils jitter independently — they never quite look at the same thing
-  m.eyes[0].position.x = -0.072 + Math.sin(t * 7.3) * 0.008;
-  m.eyes[1].position.x = 0.072 + Math.cos(t * 6.1) * 0.008;
-  m.eyes[0].position.y = 0.095 + Math.sin(t * 5.7) * 0.010;
-  m.eyes[1].position.y = 0.055 + Math.cos(t * 8.9) * 0.010;
+  m.mouth.scale.y = 0.13 * (hunting ? 1.5 + Math.sin(t * 9) * 0.22 : 1);
+  m.eyeMat.emissiveIntensity = hunting ? 3.6 + Math.sin(t * 13) * 0.9 : 1.5 + Math.sin(t * 2.1) * 0.25;
+  // pupils saccade independently — they never quite look at the same thing,
+  // and both lock forward in a burst every few seconds
+  const lock = burst(t, 0.27, 13);
+  m.eyes.forEach((eye, i) => {
+    const b = eye.userData.base;
+    const jx = Math.sin(t * (7.3 - i * 1.2) + i * 2) * 0.006 * (1 - lock);
+    const jy = Math.cos(t * (5.7 + i * 3.2)) * 0.005 * (1 - lock);
+    eye.position.x = b.x + jx;
+    eye.position.y = b.y + jy - lock * 0.004;
+  });
 
-  // arms: drag and claw; hunting = reaching for you, fingers spasming
+  // arms: drag and claw; hunting = reaching for you, fingers spasming,
+  // one arm always a beat behind the other
   for (const arm of m.arms) {
     const phase = gait + (arm.side > 0 ? Math.PI : 0);
     const swing = moving ? Math.sin(phase) : Math.sin(t * 0.85 + arm.side * 2) * 0.35;
-    arm.shoulder.rotation.x = Math.max(-0.85, Math.min(0.35, swing * (hunting ? 0.45 : 0.38) - (hunting ? 0.48 : 0.10)));
+    const reach = hunting ? lunge * 0.35 : burst(t, 0.19, arm.side > 0 ? 17 : 19) * 0.3;
+    arm.shoulder.rotation.x = Math.max(-1.05, Math.min(0.35,
+      swing * (hunting ? 0.45 : 0.38) - (hunting ? 0.52 : 0.10) - reach));
     arm.shoulder.rotation.z = arm.side * (0.17 + (hunting ? 0.22 : 0) + Math.sin(t * 2.2 + arm.side) * 0.05);
-    arm.elbow.rotation.x = -0.35 - Math.abs(Math.sin(phase + 0.7)) * (hunting ? 0.95 : 0.35) + twitchAt(Math.floor(t * 6), arm.side + 4) * 0.5;
+    arm.elbow.rotation.x = -0.35 - Math.abs(Math.sin(phase + 0.7)) * (hunting ? 0.95 : 0.35)
+      + twitchAt(Math.floor(t * 6), arm.side + 4) * 0.5 - reach * 0.6;
     arm.wrist.rotation.x = Math.sin(t * (hunting ? 8.5 : 2.4) + arm.side) * (hunting ? 0.55 : 0.22);
     arm.wrist.rotation.z = Math.cos(t * 3.7 + arm.side * 3) * 0.3;
     arm.fingers.forEach((finger, i) => {
-      finger.rotation.x = -0.25 + Math.sin(t * (hunting ? 10 : 3) + i * 1.35 + arm.side) * (hunting ? 0.6 : 0.25);
+      finger.rotation.x = -0.25 + Math.sin(t * (hunting ? 10 : 3) + i * 1.35 + arm.side) * (hunting ? 0.6 : 0.25)
+        - reach * 0.5;
     });
   }
   // legs scuttle reverse-bent under the shroud
   for (const leg of m.legs) {
     const phase = gait + (leg.side > 0 ? 0 : Math.PI);
-    leg.hip.rotation.x = 0.12 + (moving ? Math.sin(phase) * (hunting ? 0.75 : 0.4) : Math.sin(t * 0.9 + leg.side) * 0.05);
-    leg.knee.rotation.x = (moving ? -0.55 - Math.abs(Math.cos(phase)) * (hunting ? 0.9 : 0.5) : -0.18); // bends backward
+    leg.hip.rotation.x = 0.12 + (moving ? Math.sin(phase) * (hunting ? 0.8 : 0.4) : Math.sin(t * 0.9 + leg.side) * 0.05);
+    leg.knee.rotation.x = (moving ? -0.55 - Math.abs(Math.cos(phase)) * (hunting ? 0.95 : 0.5) : -0.18); // bends backward
   }
-  m.aura.intensity = hunting ? 4.2 + Math.sin(t * 11) * 0.9 : 2.6;
-  m.faceGlow.intensity = hunting ? 1.5 : 0.85;
+  m.aura.intensity = m._auraBase * (hunting ? 1.65 + Math.sin(t * 11) * 0.35 : 1 + Math.sin(t * 1.9) * 0.08);
+  m.faceGlow.intensity = hunting ? 1.55 : 0.85 + Math.sin(t * 2.7) * 0.1;
 }

@@ -4,6 +4,10 @@
 // deadzone joystick), game-ui-ux (event/throttled HUD, safe-area), performance-optimization
 // (dynamic resolution, capped pixel ratio, no per-frame allocations in hot loop),
 // audio-design (buses/variation in audio.js), level-design (gated keys), survival (resources).
+// Post (medium/high only, single pass): scene → HalfFloat render target → one
+// fullscreen shader (cinematic vignette, animated grain, edge chromatic
+// aberration, sanity/danger distortion+pulse, ACES + sRGB). Low quality — or
+// any post failure — falls back to direct rendering + the DOM vignette.
 import * as THREE from 'three';
 import * as L from './logic.js';
 import { buildWorld, doorCollider, ROOMS, roomAt, roomCenter } from './world.js';
@@ -145,17 +149,23 @@ gltfLoader.load('assets/models/wheelchair.glb', gltf => {
 let hauntTimer = DEMO ? 99999 : 18, faceInFaceTimer = 75, faceInFaceUntil = 0;
 
 window.__boot?.(62, 'جارٍ إطفاء الأنوار…');
-// flashlight (materials-lighting: one shadow-casting spot, fitted shadow camera)
-const flash = new THREE.SpotLight(0xffe9c4, 68, 27, 0.46, 0.42, 1.6);
+// flashlight (materials-lighting: one shadow-casting spot, fitted shadow camera).
+// Physical-ish falloff: decay ~1.8 (near inverse-square) + penumbra edge, a warm
+// spill point light for the near field, and per-mode colour temperature below.
+const flash = new THREE.SpotLight(0xfff1d6, 110, 42, 0.30, 0.45, 1.85);
 flash.castShadow = Q.shadows;
 if (Q.shadows) {
   flash.shadow.mapSize.set(Q.shadowMap, Q.shadowMap);
-  flash.shadow.camera.near = 0.25; flash.shadow.camera.far = 24;
+  flash.shadow.camera.near = 0.25; flash.shadow.camera.far = 30;
   flash.shadow.bias = -0.0006;
+  flash.shadow.normalBias = 0.02; // kills acne on walls at grazing angles
 }
 scene.add(flash); scene.add(flash.target);
-const playerGlow = new THREE.PointLight(0x8fa3b8, 1.6, 4.2, 2); // faint self-visibility
+// Near-field spill: warm bounce around the player while the torch is on,
+// faint cool self-visibility when it is off (never pitch black at your feet).
+const playerGlow = new THREE.PointLight(0x8fa3b8, 0.55, 5.0, 2);
 scene.add(playerGlow);
+const GLOW_ON = new THREE.Color(0xffd9a0), GLOW_OFF = new THREE.Color(0x8fa3b8);
 
 const audio = new HorrorAudio();
 audio.reduceHorror = (() => { try { return localStorage.getItem('horror-reduce') === '1'; } catch { return false; } })();
@@ -263,6 +273,7 @@ if (isTouch) {
 
 // ---------- HUD (game-ui-ux: update on change / throttle) ----------
 const hudCache = {};
+let crosshairActive = false, hudDanger = false; // cached: no per-frame DOM churn
 function setBar(id, v) {
   const r = Math.round(v);
   if (hudCache[id] === r) return;
@@ -329,13 +340,19 @@ function toggleFlash() {
   player.flashlightOn = !player.flashlightOn;
   audio.click();
 }
-// Flashlight modes: wide flood / focused beam / strobe — different drain.
+// Flashlight modes: wide flood / focused beam / strobe — different drain,
+// falloff (decay), edge softness (penumbra) and colour temperature per mode.
 const FLASH_MODES = [
-  { id: 'wide', label: 'نور واسع كبير', angle: 0.72, intensity: 46, distance: 22, penumbra: 0.85, drain: 1.35 },
-  { id: 'focused', label: 'نور مركز مستقيم', angle: 0.30, intensity: 85, distance: 38, penumbra: 0.35, drain: 0.8 },
-  { id: 'strobe', label: 'وميض ستروب', angle: 0.55, intensity: 95, distance: 28, penumbra: 0.5, drain: 1.9 },
+  { id: 'wide', label: 'نور واسع كبير', angle: 0.72, intensity: 54, distance: 24, penumbra: 0.9, decay: 1.75, color: new THREE.Color(0xffe2b0), drain: 1.35 },
+  { id: 'focused', label: 'نور مركز مستقيم', angle: 0.30, intensity: 110, distance: 42, penumbra: 0.45, decay: 1.85, color: new THREE.Color(0xfff1d6), drain: 0.8 },
+  { id: 'strobe', label: 'وميض ستروب', angle: 0.55, intensity: 120, distance: 30, penumbra: 0.55, decay: 1.8, color: new THREE.Color(0xeaf2ff), drain: 1.9 },
 ];
 let flashModeIdx = 1;
+// Torch state for realistic flicker: damped on/off level (LED ramp + afterglow),
+// smoothed aim target (hand lag) and timed sputter dropouts (not per-frame noise).
+let flashLevel = 1, sputterUntil = 0, sputterDepth = 0;
+const flashAim = new THREE.Vector3(0, 1.4, -9);
+flash.target.position.set(pos.x - Math.sin(yaw) * 9, eyeH - 0.25, pos.z - Math.cos(yaw) * 9);
 function cycleFlashMode() {
   flashModeIdx = (flashModeIdx + 1) % FLASH_MODES.length;
   if (!player.flashlightOn && player.battery > 0) player.flashlightOn = true;
@@ -582,10 +599,139 @@ function die() {
   if (navigator.vibrate) navigator.vibrate(reduce() ? 120 : [90, 40, 220]);
 }
 
+// ---------- post-processing: ONE extra pass, medium/high only ----------
+// Scene renders linear-HDR into a HalfFloat target (MSAA via `samples`, since
+// the canvas AA no longer applies), then a single fullscreen-triangle shader
+// does distortion + chromatic aberration (3 taps) + grade + vignette + grain
+// + ACES tonemap + sRGB. That replaces the DOM vignette/grain (hidden via
+// body.post-on) and saves their compositing cost. Low quality, a missing
+// float-buffer extension path, context loss, or any render error → direct
+// rendering with the DOM overlays, exactly as before.
+const post = { enabled: false, target: null, scene: null, camera: null, uniforms: null, distress: 0, _size: new THREE.Vector2() };
+function setPostEnabled(on) {
+  post.enabled = on;
+  document.body.classList.toggle('post-on', on);
+  // DOM grain only when post is off AND the quality tier allows it (low: never).
+  $('grain').style.display = (!on && Q.grain) ? '' : 'none';
+}
+function resizePost() {
+  if (!post.target) return;
+  const size = renderer.getDrawingBufferSize(post._size); // honours pixelRatio + dynamic resolution
+  const w = Math.max(1, Math.floor(size.x)), h = Math.max(1, Math.floor(size.y));
+  if (post.target.width !== w || post.target.height !== h) post.target.setSize(w, h);
+  post.uniforms.uResolution.value.set(w, h);
+}
+if (qualityName !== 'low') {
+  try {
+    const canHalfFloat = !!renderer.extensions?.has?.('EXT_color_buffer_float');
+    post.target = new THREE.WebGLRenderTarget(2, 2, {
+      type: canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+      samples: qualityName === 'high' ? 4 : 2,
+      depthBuffer: true, stencilBuffer: false,
+    });
+    post.target.texture.minFilter = THREE.LinearFilter;
+    post.target.texture.magFilter = THREE.LinearFilter;
+    post.target.texture.generateMipmaps = false;
+    post.uniforms = {
+      tDiffuse: { value: post.target.texture },
+      uTime: { value: 0 }, uResolution: { value: new THREE.Vector2(2, 2) },
+      uVignette: { value: 0.62 }, uGrain: { value: 0.03 }, uAberration: { value: 0.001 },
+      uDistort: { value: 0 }, uDesat: { value: 0.08 },
+      uDanger: { value: 0 }, uExposure: { value: renderer.toneMappingExposure },
+    };
+    const postMat = new THREE.ShaderMaterial({
+      uniforms: post.uniforms, depthTest: false, depthWrite: false,
+      vertexShader: /* glsl */`
+        varying vec2 vUv;
+        void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+      fragmentShader: /* glsl */`
+        uniform sampler2D tDiffuse;
+        uniform vec2 uResolution;
+        uniform float uTime, uVignette, uGrain, uAberration, uDistort, uDesat, uDanger, uExposure;
+        varying vec2 vUv;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+        vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+        void main() {
+          float aspect = uResolution.x / max(uResolution.y, 1.0);
+          vec2 centered = vUv - 0.5; centered.x *= aspect;
+          float r2 = dot(centered, centered);
+          // Sanity/danger breathing distortion: edges pull inward as it pulses.
+          vec2 uv = clamp(0.5 + (vUv - 0.5) * (1.0 - uDistort * (0.35 + r2)), 0.001, 0.999);
+          // Chromatic aberration, only toward the edges.
+          vec2 ca = (vUv - 0.5) * (uAberration * (0.25 + r2 * 2.2));
+          vec3 col;
+          col.r = texture2D(tDiffuse, clamp(uv + ca, 0.001, 0.999)).r;
+          col.g = texture2D(tDiffuse, uv).g;
+          col.b = texture2D(tDiffuse, clamp(uv - ca, 0.001, 0.999)).b;
+          col = max(col, 0.0);
+          float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          col = mix(col, vec3(lum), uDesat);                       // dread drains colour
+          col += vec3(0.004, 0.010, 0.012) * (1.0 - smoothstep(0.0, 0.35, lum)); // cold lifted blacks
+          float vig = smoothstep(0.16, 0.92, r2 * 1.5);            // cinematic vignette
+          col *= 1.0 - uVignette * vig;
+          col = mix(col, col * vec3(1.3, 0.5, 0.45) + vec3(0.014, 0.0, 0.0), uDanger * vig * 0.5);
+          // Animated film grain, stepped at 24fps, strongest in the shadows.
+          float frame = floor(uTime * 24.0);
+          float n = hash(gl_FragCoord.xy + vec2(frame * 17.31, frame * 29.17));
+          col += (n - 0.5) * uGrain * (0.35 + 0.65 * (1.0 - smoothstep(0.0, 0.6, lum)));
+          col = aces(col * uExposure);                             // scene RT is linear, no tonemap yet
+          col = mix(12.92 * col, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, col)); // linear→sRGB
+          gl_FragColor = vec4(col, 1.0);
+        }`,
+    });
+    const tri = new THREE.BufferGeometry();
+    tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    const quad = new THREE.Mesh(tri, postMat);
+    quad.frustumCulled = false;
+    post.scene = new THREE.Scene();
+    post.scene.add(quad);
+    post.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    resizePost();
+    setPostEnabled(true);
+  } catch (e) {
+    post.target = null;
+    setPostEnabled(false); // direct rendering fallback
+  }
+} else {
+  setPostEnabled(false);
+}
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (post.enabled) setPostEnabled(false); });
+canvas.addEventListener('webglcontextrestored', () => { if (post.target) { resizePost(); setPostEnabled(true); } });
+
+function renderFrame(t, dt) {
+  if (!post.enabled) { renderer.render(scene, camera); return; }
+  // Distress drives distortion/aberration/desaturation: low sanity, entity
+  // proximity (danger), gaze-pull and trauma — smoothed so nothing pops.
+  const sanityDistress = L.clamp((55 - player.sanity) / 55, 0, 1);
+  const target = deathSeq > 0 ? 1
+    : Math.max(sanityDistress, danger * 0.85, gazePull * 0.7, trauma.value * 0.6);
+  post.distress = L.damp(post.distress, target, 3, dt);
+  const d = post.distress, calm = reduce() ? 0.45 : 1;
+  const pulse = d * d * Math.pow(Math.max(0, Math.sin(t * (3.6 + d * 4.5))), 3); // heartbeat-ish
+  const u = post.uniforms;
+  u.uTime.value = t;
+  u.uExposure.value = renderer.toneMappingExposure;
+  u.uVignette.value = 0.60 + danger * 0.16 + pulse * 0.14 * calm;
+  u.uGrain.value = ((qualityName === 'high' ? 0.032 : 0.027) + d * 0.045) * calm;
+  u.uAberration.value = (0.0009 + d * 0.0045 + trauma.value * 0.003) * calm;
+  u.uDistort.value = (d * 0.030 + pulse * 0.022) * calm;
+  u.uDesat.value = 0.08 + d * 0.42 * calm;
+  u.uDanger.value = danger;
+  try {
+    renderer.setRenderTarget(post.target);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    renderer.render(post.scene, post.camera);
+  } catch (e) {
+    renderer.setRenderTarget(null);
+    setPostEnabled(false); // never let post take the game down with it
+    renderer.render(scene, camera);
+  }
+}
+
 // ---------- per-frame ----------
 const clock = new THREE.Clock();
-let fpsEMA = 60, fpsCheckTimer = 2, mapTimer = 0, grainOn = Q.grain;
-if (!grainOn) $('grain').style.display = 'none';
+let fpsEMA = 60, fpsCheckTimer = 2, mapTimer = 0;
 
 function tick() {
   requestAnimationFrame(tick);
@@ -598,7 +744,7 @@ function tick() {
   if (fpsCheckTimer <= 0 && started && !ended) {
     fpsCheckTimer = 2.2;
     const next = L.nextPixelRatio(pixelRatio, fpsEMA, Math.min(devicePixelRatio || 1, Q.pixelRatio));
-    if (next !== pixelRatio) { pixelRatio = next; renderer.setPixelRatio(pixelRatio); }
+    if (next !== pixelRatio) { pixelRatio = next; renderer.setPixelRatio(pixelRatio); resizePost(); }
   }
 
   // flickering ceiling lights + lights-out events
@@ -675,31 +821,59 @@ function tick() {
   const targetFov = 74 + (player.running ? 6 : 0) + sanityWobble * Math.sin(t * 2.3) * 2.5;
   if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = L.damp(camera.fov, targetFov, 6, dt); camera.updateProjectionMatrix(); }
 
-  // flashlight follows view with slight lag (hand-held feel) + danger flicker
-  const fx = pos.x - Math.sin(yaw) * 0.18, fz = pos.z - Math.cos(yaw) * 0.18;
-  flash.position.set(fx, eyeH - 0.14, fz);
+  // Flashlight: hand-held sway + aim lag, damped mode transitions, LED ramp,
+  // and timed sputter dropouts near the entity / on a dying battery.
+  const sway = Math.sin(bobPhase) * bobAmp * 0.55 + Math.sin(t * 1.35) * 0.006; // walk + breathing
+  const fx = pos.x - Math.sin(yaw) * 0.18 + Math.cos(yaw) * sway;
+  const fz = pos.z - Math.cos(yaw) * 0.18 - Math.sin(yaw) * sway;
+  flash.position.set(fx, eyeH - 0.14 + Math.abs(Math.sin(bobPhase)) * bobAmp * 0.35, fz);
   const lookDist = 9;
-  flash.target.position.set(
+  flashAim.set(
     pos.x - Math.sin(yaw) * Math.cos(pitch) * lookDist,
     eyeH + Math.sin(pitch) * lookDist - 0.25,
     pos.z - Math.cos(yaw) * Math.cos(pitch) * lookDist,
   );
+  // Aim trails the view a beat behind (hand, not a headlamp bolted to the skull).
+  flash.target.position.x = L.damp(flash.target.position.x, flashAim.x, 14, dt);
+  flash.target.position.y = L.damp(flash.target.position.y, flashAim.y, 14, dt);
+  flash.target.position.z = L.damp(flash.target.position.z, flashAim.z, 14, dt);
   const fm = FLASH_MODES[flashModeIdx];
-  flash.angle = fm.angle; flash.distance = fm.distance; flash.penumbra = fm.penumbra;
-  let flashI = player.flashlightOn ? fm.intensity : 0;
-  if (player.flashlightOn) {
-    if (fm.id === 'strobe') flashI *= (Math.sin(t * 26) > 0.15 ? 1 : 0.04); // strobe pulses
-    if (danger > 0.45 && Math.random() < (danger - 0.4) * (reduce() ? 0.25 : 0.55)) flashI *= Math.random() * 0.35; // sputters near entity
-    if (player.battery < 18) flashI *= 0.55 + 0.45 * Math.abs(Math.sin(t * 9)) * (Math.random() < 0.12 ? 0.2 : 1);
+  flash.angle = L.damp(flash.angle, fm.angle, 10, dt);
+  flash.distance = L.damp(flash.distance, fm.distance, 10, dt);
+  flash.penumbra = L.damp(flash.penumbra, fm.penumbra, 10, dt);
+  flash.decay = L.damp(flash.decay, fm.decay, 10, dt);
+  flash.color.lerp(fm.color, 1 - Math.exp(-10 * dt));
+  flashLevel = L.damp(flashLevel, player.flashlightOn ? 1 : 0, player.flashlightOn ? 22 : 12, dt);
+  let flashI = fm.intensity * flashLevel;
+  if (flashLevel > 0.01) {
+    flashI *= 1 + 0.014 * Math.sin(t * 47.3) + 0.010 * Math.sin(t * 31.7); // driver hum, barely-there
+    if (fm.id === 'strobe') {
+      const rate = reduce() ? 3.2 : 6.5, floor = reduce() ? 0.18 : 0.03;
+      const wave = 0.5 + 0.5 * Math.sin(t * rate * Math.PI * 2);
+      flashI *= floor + (1 - floor) * L.clamp((wave - 0.42) / 0.16, 0, 1); // soft-edged pulses
+    }
+    // Sputter: rare short dropouts, likelier near the entity or on low battery.
+    const sputterChance = (danger > 0.45 ? (danger - 0.4) * (reduce() ? 0.9 : 2.2) : 0)
+      + (player.battery < 18 ? (18 - player.battery) / 18 * 1.6 : 0);
+    if (t >= sputterUntil && Math.random() < sputterChance * dt) {
+      sputterUntil = t + 0.05 + Math.random() * 0.11;
+      sputterDepth = 0.08 + Math.random() * 0.3;
+    }
+    if (t < sputterUntil) flashI *= sputterDepth;
+    if (player.battery < 25) { // dying battery: overall sag + slow breathing
+      const k = player.battery / 25;
+      flashI *= (0.42 + 0.58 * k) * (0.92 + 0.08 * Math.sin(t * 7.3) * (1 - k));
+    }
   }
   flash.intensity = flashI;
-  playerGlow.position.set(pos.x, eyeH, pos.z);
-  playerGlow.intensity = player.flashlightOn ? 1.2 : 0.55;
+  playerGlow.position.set(pos.x, eyeH - 0.1, pos.z);
+  playerGlow.color.lerp(flashLevel > 0.5 ? GLOW_ON : GLOW_OFF, 1 - Math.exp(-8 * dt));
+  playerGlow.intensity = L.damp(playerGlow.intensity, flashLevel > 0.05 ? 2.1 * flashLevel : 0.55, 8, dt);
 
   // forest fog is thinner so moon/trees read; hospital fog stays suffocating
   const targetFog = pos.z > 13.2 ? 0.017 : (qualityName === 'low' ? 0.062 : 0.048);
   scene.fog.density = L.damp(scene.fog.density, targetFog, 1.2, dt);
-  renderer.render(scene, camera);
+  renderFrame(t, dt); // post pass on medium/high, direct render on low/fallback
 }
 
 let bobAmp = 0, strafeTilt = 0;
@@ -780,6 +954,10 @@ function updateGame(dt, t) {
     if (prompt.textContent !== label) prompt.textContent = (isTouch ? '' : '[E] ') + label;
     prompt.classList.remove('hidden');
   } else prompt.classList.add('hidden');
+  if (!!currentTarget !== crosshairActive) {
+    crosshairActive = !!currentTarget;
+    $('crosshair').classList.toggle('active', crosshairActive);
+  }
 
   // ---- monster director ----
   if (monster.state === 'hidden' && !finalChase) {
@@ -851,7 +1029,9 @@ function updateGame(dt, t) {
   }
   $('sanity-pulse').style.opacity = player.sanity < 50
     ? ((50 - player.sanity) / 50) * (0.55 + 0.3 * Math.sin(t * (2 + danger * 3))) : 0;
-  $('vignette').style.opacity = 0.82 + danger * 0.18;
+  if (!post.enabled) $('vignette').style.opacity = 0.82 + danger * 0.18; // shader owns it otherwise
+  const dangerNow = danger > 0.62;
+  if (dangerNow !== hudDanger) { hudDanger = dangerNow; document.body.classList.toggle('danger', hudDanger); }
 
   // ambient director: whispers, drips, random events, apparitions
   whisperTimer -= dt;
@@ -1049,11 +1229,15 @@ function updateGame(dt, t) {
   if (mapTimer <= 0) { mapTimer = 0.14; drawMinimap(); }
 }
 
-addEventListener('resize', () => {
+function onResize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(pixelRatio); // re-assert: dynamic resolution owns this value
   renderer.setSize(innerWidth, innerHeight);
-});
+  resizePost(); // render target + shader resolution follow the drawing buffer
+}
+addEventListener('resize', onResize);
+addEventListener('orientationchange', () => setTimeout(onResize, 60));
 
 // ---------- boot / demo scenes for screenshots ----------
 window.__boot?.(88, 'الكيان يستيقظ…');
@@ -1103,4 +1287,4 @@ requestAnimationFrame(() => {
   if (DEMO) applyDemo(DEMO);
 });
 tick();
-window.__game = { player, monster, pos, scene, renderer, qualityName, get yaw() { return yaw; } };
+window.__game = { player, monster, pos, scene, renderer, qualityName, get yaw() { return yaw; }, get postEnabled() { return post.enabled; } };
