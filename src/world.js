@@ -37,7 +37,7 @@ function canvasTex(size, draw, repeat = true) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -347,9 +347,9 @@ export function buildWorld(scene, quality) {
     mat.bumpMap = null; mat.color.set(tint); mat.needsUpdate = true;
     return mat;
   }
-  applyPBR(M.wall, 'wall', 1, 1, 0x8f9a8c);
+  applyPBR(M.wall, 'wall', 1, 1, 0xaeb8a6);
   applyPBR(M.concrete, 'wall', 2, 1, 0x6d7268);
-  applyPBR(M.floor, 'floor', 16, 11, 0x7e857c);
+  applyPBR(M.floor, 'floor', 16, 11, 0x9aa294);
   applyPBR(M.metal, 'metal', 1, 1, 0x9aa19c);
   applyPBR(M.wood, 'wood', 1, 1, 0x8a7a68);
   applyPBR(M.door, 'wood', 1, 1, 0x5f6d63);
@@ -482,6 +482,17 @@ export function buildWorld(scene, quality) {
   const exitSign = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.4),
     new THREE.MeshStandardMaterial({ map: exitSignTex, emissive: 0xff2a18, emissiveMap: exitSignTex, emissiveIntensity: 0.9 }));
   exitSign.position.set(-16, 2.6, 12.8); exitSign.rotation.y = Math.PI; group.add(exitSign);
+  const exitGlow = new THREE.PointLight(0x3dff7a, 7, 8, 1.8);
+  exitGlow.position.set(-16, 2.5, 12.2); group.add(exitGlow);
+  const arrowMat = new THREE.MeshBasicMaterial({ color: 0x2fe66a, transparent: true, opacity: 0.75 });
+  for (let i = 0; i < 4; i++) {
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.55, 3), arrowMat);
+    arrow.rotation.x = Math.PI / 2; arrow.rotation.z = Math.PI;
+    arrow.position.set(-16, 0.03, 9.6 + i * 0.95);
+    group.add(arrow);
+  }
+  const outsideLamp = new THREE.PointLight(0xffc98a, 16, 15, 1.8);
+  outsideLamp.position.set(-16, 3.2, 15.2); group.add(outsideLamp);
 
   // ---- lights: few real ones, flickering tubes (materials-lighting skill) ----
   scene.add(new THREE.HemisphereLight(0x2c3848, 0x0b0c0a, 0.34));
@@ -880,7 +891,7 @@ export function buildWorld(scene, quality) {
   const fogTex = new THREE.CanvasTexture(fogTexC);
   const moonHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: fogTex, color: 0xbdd2ee, transparent: true, opacity: 0.34, fog: false, depthWrite: false }));
   moonHalo.position.copy(moon.position); moonHalo.scale.set(17, 17, 1); forest.add(moonHalo);
-  const moonLight = new THREE.DirectionalLight(0x93b4dc, 2.2);
+  const moonLight = new THREE.DirectionalLight(0xa8c4e8, 3.4);
   moonLight.position.set(-8, 29, 66);
   moonLight.target.position.set(-16, 0, 26);
   forest.add(moonLight, moonLight.target);

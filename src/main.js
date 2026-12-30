@@ -56,13 +56,13 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = Q.shadows;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.94;
+renderer.toneMappingExposure = 1.12;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x04060a);
-scene.fog = new THREE.FogExp2(0x030507, qualityName === 'low' ? 0.062 : 0.048);
-scene.add(new THREE.HemisphereLight(0x24344a, 0x0a0c08, 0.32));
+scene.fog = new THREE.FogExp2(0x060a10, qualityName === 'low' ? 0.045 : 0.034);
+scene.add(new THREE.HemisphereLight(0x3a4f6e, 0x141008, 0.55));
 const camera = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.08, 60);
 
 window.__boot?.(38, 'جارٍ بناء المستشفى…');
@@ -98,7 +98,7 @@ function dressModel(obj, darken = 0.72) {
   return obj;
 }
 gltfLoader.load('assets/models/entity.glb', gltf => {
-  for (const target of [monsterModel, apparition]) {
+  for (const target of [apparition]) { // main monster uses animated model
     const model = dressModel(gltf.scene.clone(true), 0.52);
     model.scale.setScalar(1.52);           // ~2.9m tall
     model.position.y = 1.44;
@@ -130,6 +130,97 @@ gltfLoader.load('assets/models/entity.glb', gltf => {
   }
   window.__entityLoaded = true;
 }, undefined, () => { window.__entityLoaded = false; }); // procedural fallback stays
+// Animated ready-made entity (CC0, Grab3D Backrooms Entity rigged: walk+run
+// skeletal clips, simplified 160k->40k tris, textures 1K, ~2MB). Main monster
+// only; apparition/statues keep the static CC0 model. Falls back to static.
+let entityMixer = null, entityWalk = null, entityRun = null, entityAnimState = '';
+gltfLoader.load('assets/models/entity-animated.glb', gltf => {
+  const model = dressModel(gltf.scene, 0.20);
+  model.scale.setScalar(1.16); // 2.3m -> ~2.95m
+  monsterModel.body.children.forEach(c => { c.visible = false; });
+  monsterModel.body.add(model);
+  monsterModel.readyModel = model;
+  // faceless slit head: no pupils (they would not follow the head bone)
+  entityMixer = new THREE.AnimationMixer(model);
+  const clip = (n) => gltf.animations.find(a => a.name.toLowerCase().includes(n));
+  if (clip('walk')) entityWalk = entityMixer.clipAction(clip('walk'));
+  if (clip('run')) entityRun = entityMixer.clipAction(clip('run'));
+  (entityWalk || entityRun)?.play();
+  entityAnimState = entityWalk ? 'walk' : 'run';
+  window.__entityAnimated = true;
+}, undefined, () => { window.__entityAnimated = false; });
+
+// Ceiling entity: hangs upside-down above the player indoors, descends
+// toward the camera, then retreats into the dark when stared at / lit.
+const ceilingEntity = new THREE.Group();
+ceilingEntity.visible = false;
+scene.add(ceilingEntity);
+let ceilingState = 'idle', ceilingTimer = 34, ceilingT = 0;
+gltfLoader.load('assets/models/entity.glb', gltf => {
+  const model = dressModel(gltf.scene.clone(true), 0.30);
+  model.scale.setScalar(1.35);
+  model.position.y = 1.35;
+  const inner = new THREE.Group();
+  inner.add(model);
+  inner.rotation.z = Math.PI; // upside down, head hanging toward player
+  ceilingEntity.add(inner);
+  const pupilMat = new THREE.MeshBasicMaterial({ color: 0xff2c14 });
+  for (const sx of [-1, 1]) {
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), pupilMat);
+    pupil.position.set(sx * 0.09, -1.15, 0.34);
+    ceilingEntity.add(pupil);
+  }
+  const eyeLight = new THREE.PointLight(0xff3418, 0.5, 1.6, 2);
+  eyeLight.position.set(0, -1.1, 0.5);
+  ceilingEntity.add(eyeLight);
+  window.__ceilingLoaded = true;
+}, undefined, () => {});
+function updateCeilingEntity(dt, t) {
+  if (DEMO !== 'ceiling' && (!started || ended || pos.z > 13.2 || monster.state === 'hunt')) {
+    if (ceilingState !== 'idle') { ceilingState = 'idle'; ceilingEntity.visible = false; }
+    return;
+  }
+  ceilingTimer -= dt;
+  if (ceilingState === 'idle') {
+    if (ceilingTimer <= 0 && window.__ceilingLoaded) {
+      ceilingState = 'descend'; ceilingT = 0;
+      ceilingEntity.visible = true;
+      audio.whisper?.(0, true);
+    }
+    return;
+  }
+  ceilingT += dt;
+  const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
+  const lookingUp = pitch > 0.35;
+  if (ceilingState === 'descend') {
+    const k = Math.min(1, ceilingT / 3.2);
+    const ease = k * k * (3 - 2 * k);
+    ceilingEntity.position.set(
+      pos.x + fwdX * (1.5 - ease * 0.55) + Math.sin(t * 1.7) * 0.05,
+      4.6 - ease * 1.55, // head sinks from ceiling toward face level
+      pos.z + fwdZ * (1.5 - ease * 0.55));
+    ceilingEntity.rotation.y = Math.atan2(pos.x - ceilingEntity.position.x, pos.z - ceilingEntity.position.z);
+    ceilingEntity.rotation.x = Math.sin(t * 0.9) * 0.06; // slow pendulum sway
+    if (k >= 1) {
+      ceilingState = 'stare'; ceilingT = 0;
+      audio.scream?.(); L.addTrauma(trauma, 0.4);
+      player.sanity = L.clamp(player.sanity - 12, 0, 100);
+      toast('👁️ فوقك… لا تنظر إليه.', 2600);
+    }
+  } else if (ceilingState === 'stare') {
+    ceilingEntity.position.y = 3.05 + Math.sin(t * 2.3) * 0.05;
+    ceilingEntity.rotation.z = Math.sin(t * 1.3) * 0.08;
+    if (ceilingT > (lookingUp ? 0.7 : 2.4)) { ceilingState = 'retreat'; ceilingT = 0; }
+  } else if (ceilingState === 'retreat') {
+    const k = Math.min(1, ceilingT / 0.8);
+    ceilingEntity.position.y = 3.05 + k * 2.2;
+    if (k >= 1) {
+      ceilingState = 'idle'; ceilingEntity.visible = false;
+      ceilingTimer = reduce() ? 90 : 42 + Math.random() * 35;
+      audio.suddenSilence?.(0.8);
+    }
+  }
+}
 gltfLoader.load('assets/models/wheelchair.glb', gltf => {
   const spots = [[-13.2, 10.5, 2.6], [-14.5, -11, -0.7], [-18.6, -0.8, -1.9]];
   for (const [x, z, ry] of spots) {
@@ -347,7 +438,7 @@ const FLASH_MODES = [
   { id: 'focused', label: 'نور مركز مستقيم', angle: 0.30, intensity: 110, distance: 42, penumbra: 0.45, decay: 1.85, color: new THREE.Color(0xfff1d6), drain: 0.8 },
   { id: 'strobe', label: 'وميض ستروب', angle: 0.55, intensity: 120, distance: 30, penumbra: 0.55, decay: 1.8, color: new THREE.Color(0xeaf2ff), drain: 1.9 },
 ];
-let flashModeIdx = 1;
+let flashModeIdx = 0; // wide flood default: reads far better on phone/laptop
 // Torch state for realistic flicker: damped on/off level (LED ramp + afterglow),
 // smoothed aim target (hand lag) and timed sputter dropouts (not per-frame noise).
 let flashLevel = 1, sputterUntil = 0, sputterDepth = 0;
@@ -871,7 +962,7 @@ function tick() {
   playerGlow.intensity = L.damp(playerGlow.intensity, flashLevel > 0.05 ? 2.1 * flashLevel : 0.55, 8, dt);
 
   // forest fog is thinner so moon/trees read; hospital fog stays suffocating
-  const targetFog = pos.z > 13.2 ? 0.017 : (qualityName === 'low' ? 0.062 : 0.048);
+  const targetFog = pos.z > 13.2 ? 0.013 : (qualityName === 'low' ? 0.045 : 0.034);
   scene.fog.density = L.damp(scene.fog.density, targetFog, 1.2, dt);
   renderFrame(t, dt); // post pass on medium/high, direct render on low/fallback
 }
@@ -879,6 +970,7 @@ function tick() {
 let bobAmp = 0, strafeTilt = 0;
 function updateGame(dt, t) {
   const now = elapsed();
+  updateCeilingEntity(dt, t);
   // movement input → world direction
   let ix = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0) + touchMove.x;
   let iy = (keys.has('fwd') ? 1 : 0) - (keys.has('back') ? 1 : 0) - touchMove.y;
@@ -895,8 +987,8 @@ function updateGame(dt, t) {
   pos.x += vx * dt; pos.z += vz * dt;
   const boxes = world.colliders.concat(world.doors.map(doorCollider).filter(Boolean));
   const solved = L.collideCircle(pos, 0.34, boxes);
-  if (solved.z > 13.2) { pos.x = L.clamp(solved.x, -45, 45); pos.z = L.clamp(solved.z, -12.55, 67.6); }
-  else { pos.x = L.clamp(solved.x, -19.55, 19.55); pos.z = L.clamp(solved.z, -12.55, 12.55); }
+  const bounded = L.clampWorldBounds(solved); // doorway-aware: forest is reachable
+  pos.x = bounded.x; pos.z = bounded.z;
   eyeH = L.damp(eyeH, player.crouching ? 1.08 : 1.62, 9, dt);
   strafeTilt = L.damp(strafeTilt, -ix * 0.016, 8, dt);
   bobAmp = L.damp(bobAmp, moving ? (player.running ? 0.052 : player.crouching ? 0.014 : 0.034) : 0, 7, dt);
@@ -1008,6 +1100,18 @@ function updateGame(dt, t) {
     }
     moveMonster(dt);
     animateMonster(monsterModel, t, monster.speed, monster.state === 'hunt' || monster.state === 'attack');
+    if (entityMixer) {
+      const wantRun = monster.state === 'hunt' || monster.state === 'attack' || monster.speed > 2.2;
+      const want = wantRun && entityRun ? 'run' : 'walk';
+      if (want !== entityAnimState) {
+        const from = entityAnimState === 'run' ? entityRun : entityWalk;
+        const to = want === 'run' ? entityRun : entityWalk;
+        if (to) { to.reset().fadeIn(0.25).play(); from?.fadeOut(0.25); entityAnimState = want; }
+      }
+      const act = entityAnimState === 'run' ? entityRun : entityWalk;
+      if (act) act.timeScale = L.clamp(monster.speed / (entityAnimState === 'run' ? 3.4 : 1.35), 0.35, 1.7);
+      entityMixer.update(dt);
+    }
   }
 
   // danger → heartbeat / breath / overlays
@@ -1258,7 +1362,7 @@ function applyDemo(sceneName) {
   } else if (sceneName === 'entity') {
     // close-up portrait: entity hunting, 2.1m ahead, face lit by flashlight
     pos.x = -5.2; pos.z = 0; yaw = -Math.PI / 2; pitch = 0.22;
-    monster.x = -1.8; monster.z = -0.15; monster.state = 'hunt'; monster.speed = 0; monster.stalkTimer = 999;
+    monster.x = -1.8; monster.z = -0.15; monster.state = 'hunt'; monster.speed = 3.6; monster.stalkTimer = 999;
     flashModeIdx = 0; // wide flood so the whole figure reads
     monsterModel.group.visible = true;
     monsterModel.group.position.set(monster.x, 0, monster.z);
@@ -1274,8 +1378,12 @@ function applyDemo(sceneName) {
     placeEyes(haunt.whiteEyes, pos.x, pos.z, yaw, elapsed(), () => false);
     placeEyes(haunt.redEyes, pos.x, pos.z, yaw, elapsed(), () => false);
     player.keys = 2; updateObjective();
+  } else if (sceneName === 'ceiling') {
+    pos.x = -8; pos.z = 0; yaw = -Math.PI / 2; pitch = 0.55; flashModeIdx = 0;
+    ceilingTimer = 0.01;
+    player.keys = 1; updateObjective();
   } else if (sceneName === 'reception') {
-    pos.x = -16; pos.z = 10.8; yaw = 0.25; pitch = -0.03;
+    pos.x = -16; pos.z = 9.2; yaw = Math.PI; pitch = -0.04; // facing forest exit door
   }
   window.__demoReady = true;
 }

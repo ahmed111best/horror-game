@@ -243,3 +243,14 @@ export function nextPixelRatio(current, fps, cap) {
 
 // Heartbeat rate from danger 0..1 → bpm.
 export function heartbeatBpm(danger) { return Math.round(58 + clamp(danger, 0, 1) * 92); }
+
+// World bounds with a real doorway: hospital z<=13, forest z>=13, and the
+// reception exit gap (x -16.75..-15.25) is the only crossing. The old inline
+// clamp required jumping z 12.55 -> 13.2 in one frame, so the forest was
+// unreachable; this allows walking through the gap frame by frame.
+export function clampWorldBounds(pos) {
+  const inGap = pos.x > -17.15 && pos.x < -14.85;
+  if (pos.z > 13.2) return { x: clamp(pos.x, -45, 45), z: clamp(pos.z, 13.2, 67.6) };
+  if (pos.z > 12.55 && inGap) return { x: clamp(pos.x, -16.55, -15.45), z: Math.min(pos.z, 67.6) };
+  return { x: clamp(pos.x, -19.55, 19.55), z: clamp(pos.z, -12.55, 12.55) };
+}
