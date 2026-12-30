@@ -1,0 +1,23 @@
+feature,source_game,priority,clone,notes
+Statues move only when not looked at,The Weeping,must,yes,Hospital mannequins advance off-screen and freeze under gaze; cheap angle check
+Gaze pull and loss of control; looking away restores it,Akron Systems,must,yes,Direct gaze at entity distorts/pulls; breaking line of sight recovers; ties to white/red eyes
+Search containers with timed channel,Nightfall,must,partial,Crates/lockers/drawers; searching makes noise that can attract the entity
+Varied progression tools (keycard/code/crowbar),Nightfall,must,no,Replaces repeated keys; code derived from a collected file
+Multiple exits with different conditions,Nightfall,must,partial,At least two exits per environment so the player is never hard-blocked
+Numbered rooms as visible progress,Asylum,should,partial,Number hospital rooms/sections and always show current objective
+Light as multi-form resource,The Weeping,should,partial,Short-lived glow stick beside existing 3-mode flashlight and battery
+Close-eyes defensive action,The Weeping,should,partial,Momentary blindness to cut gaze effect; quick look-back deferred pending phone controls
+Combine clues to unlock progress,The Weeping,must,yes,Existing 5 files become clues; simple pairing reveals code/location/hint; no complex deduction UI
+Entity leaves notes that gate progress,Akron Systems,should,partial,Simplified: traces/notes appear after survived chases hinting next objective; original text only
+Classified documents as optional lore,Akron Systems,could,partial,Optional collectibles with our own writing; never gate progress
+Different gate per area,The Weeping,should,partial,Hospital exit differs from forest exit; not a unique gate per room
+Multiple endings,The Weeping,should,partial,Two endings first (full escape vs incomplete by file count) not three
+Monster hears footsteps and tracks noise,Nightfall,must,yes,Already have hearing entity; extend with per-action noise radii (walk/run/search/door)
+Darkness where only your light reveals,Nightfall,should,yes,Already have flashlight/battery; tune darkness vs phone screen brightness
+Pick up flashlight then switch it on,Asylum,could,partial,Two-step intro beat only if it does not slow the opening; we already start equipped
+Simple minimal interaction,Asylum,should,yes,Adopt as design rule (few buttons clear objective) not as a feature
+Five full locations,The Weeping,could,no,Production size too large for old laptop and small team; two polished environments instead
+Multiple maps and characters,Nightfall,could,no,Variety comes from systems not map count
+Backrooms floor-by-floor progression,Akron Systems,could,no,Our identity is hospital plus forest; take gaze/notes mechanics only
+Fully linear room-to-room structure,Asylum,could,no,Keep semi-open exploration; take objective clarity and numbering only
+Any copied names text art audio models or layouts,All four,must,skip,Clean-room rule: functions only everything reimplemented originally

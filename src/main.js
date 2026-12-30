@@ -68,6 +68,19 @@ const apparition = buildMonster(); scene.add(apparition.group); // peripheral-vi
 apparition.aura.intensity = 0.7;
 const haunt = buildHauntings(scene);
 
+// Weeping statues (clean-room idea from The Weeping): stone figures in the
+// forest that advance ONLY while unobserved or in darkness. Ready-made CC0
+// entity model re-skinned as stone when it loads; procedural fallback until then.
+const statues = [];
+for (const [sx, sz] of [[-26, 38], [-6, 48]]) {
+  const s = buildMonster();
+  s.group.position.set(sx, 0, sz);
+  s.group.visible = true;
+  scene.add(s.group);
+  statues.push({ model: s, x: sx, z: sz, homeX: sx, homeZ: sz, warned: false });
+}
+let gazePull = 0, evidenceCombined = false;
+
 // ---------- ready-made CC0 models (see README credits) ----------
 const gltfLoader = new GLTFLoader();
 function dressModel(obj, darken = 0.72) {
@@ -98,6 +111,18 @@ gltfLoader.load('assets/models/entity.glb', gltf => {
     const eyeLight = new THREE.PointLight(0xff3418, 0.35, 0.9, 2);
     eyeLight.position.set(0, 2.60, 0.42);
     target.body.add(eyeLight);
+  }
+  for (const st of statues) {
+    const stone = gltf.scene.clone(true);
+    stone.traverse(o => {
+      if (o.isMesh) {
+        o.castShadow = true; o.receiveShadow = true;
+        o.material = new THREE.MeshStandardMaterial({ color: 0x5a5f5c, roughness: 0.95, metalness: 0.02 });
+      }
+    });
+    stone.scale.setScalar(1.52); stone.position.y = 1.44;
+    st.model.body.children.forEach(c => { c.visible = false; });
+    st.model.body.add(stone);
   }
   window.__entityLoaded = true;
 }, undefined, () => { window.__entityLoaded = false; }); // procedural fallback stays
@@ -339,6 +364,10 @@ function doInteract() {
     } else if (p.kind === 'file') {
       L.collectFile(player); audio.paperRustle();
       toast(FILE_LORE[Math.min(player.files - 1, FILE_LORE.length - 1)], 5600);
+      if (player.files >= 3 && !evidenceCombined) {
+        evidenceCombined = true;
+        setTimeout(() => toast('🧩 جمعت الأدلة: الكيان يسمع الجري، التماثيل تتحرك حين لا تنظر، ونظرته تسحب عقلك. اكسر نظرك عنه.', 7000), 5800);
+      }
       player.sanity = L.clamp(player.sanity - 6, 0, 100);
       updateObjective();
     } else {
@@ -875,6 +904,44 @@ function updateGame(dt, t) {
       if (Math.abs(lookDiff) < 0.42) { L.addTrauma(trauma, 0.16); player.sanity = L.clamp(player.sanity - 3, 0, 100); }
     }
   }
+
+  // ---- weeping statues: move only when unobserved / light dead ----
+  for (const st of statues) {
+    const dx = pos.x - st.x, dz = pos.z - st.z, dist = Math.hypot(dx, dz);
+    st.model.group.position.set(st.x, 0, st.z);
+    st.model.group.rotation.y = Math.atan2(dx, dz);
+    if (!DEMO && dist < 26 && dist > 1.15) {
+      let d = Math.atan2(st.x - pos.x, st.z - pos.z) - (Math.PI - yaw);
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      const observed = Math.abs(d) < 0.62 && player.flashlightOn && player.battery > 0;
+      if (!observed) {
+        const sp = (reduce() ? 0.55 : 0.95) + player.keys * 0.22;
+        st.x += (dx / dist) * sp * dt; st.z += (dz / dist) * sp * dt;
+        if (!st.warned && dist < 9) { st.warned = true; audio.branchSnap(0.4); toast('🗿 التمثال اقترب… لا ترفع عينك عنه.', 3600); }
+      }
+    }
+    if (!DEMO && dist <= 1.15 && monster.state !== 'attack') {
+      audio.scream(); L.addTrauma(trauma, 0.8);
+      if (navigator.vibrate) navigator.vibrate([90, 40, 180]);
+      const kd = dist || 1; pos.x += (dx / kd) * 2.2; pos.z += (dz / kd) * 2.2;
+      st.x = st.homeX; st.z = st.homeZ; st.warned = false;
+      if (L.damagePlayer(player, reduce() ? 14 : 24) || player.hp <= 0) { die(); return; }
+      toast('🗿 التمثال لمسك! ابعد ولا تغمض عينك.', 3600);
+    }
+  }
+  // ---- gaze pull (Akron idea): staring at the entity drags your mind ----
+  if (monster.state !== 'hidden' && mDist < 12) {
+    let d = Math.atan2(monster.x - pos.x, monster.z - pos.z) - (Math.PI - yaw);
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    if (Math.abs(d) < 0.28) {
+      gazePull = Math.min(1, gazePull + dt * 0.45);
+      player.sanity = L.clamp(player.sanity - dt * (reduce() ? 2.2 : 4.5) * gazePull, 0, 100);
+      yaw += Math.sin(t * 1.7) * dt * 0.05 * gazePull; // involuntary drift toward it
+      if (gazePull > 0.75 && Math.random() < dt * 0.5) audio.whisper(0, true);
+    } else gazePull = Math.max(0, gazePull - dt * 0.8);
+  } else gazePull = Math.max(0, gazePull - dt * 0.8);
 
   // ---- hauntings director: eyes in darkness, shadows, hand, momentary face ----
   const lookDiffTo = (x, z) => {

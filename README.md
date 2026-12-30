@@ -9,8 +9,9 @@
 ```
 npm run serve   # ثم افتح http://localhost:8931
 ```
-Three.js مضمّنة محليًا في `vendor/` — لا CDN ولا إنترنت ولا ملفات صوت/صور خارجية.
-كل الخامات إجرائية (Canvas) وكل الأصوات إجرائية (WebAudio) بلا موسيقى.
+Three.js مضمّنة محليًا في `vendor/` — لا CDN ولا إنترنت وقت التشغيل.
+الموديلات جاهزة CC0 محلية في `assets/models/` (انظر قسم الأصول)، والخامات إجرائية (Canvas)
+والأصوات إجرائية (WebAudio) بلا موسيقى.
 
 ## التحكم
 - كمبيوتر: WASD/أسهم + ماوس (Pointer Lock)، Shift جري، Ctrl/C انحناء، E تفاعل، F كشاف
@@ -26,7 +27,7 @@ Three.js مضمّنة محليًا في `vendor/` — لا CDN ولا إنترن
 npm test        # 10 اختبارات منطق (بطارية/عقل/مهام/وحش/تصادم/جودة)
 ```
 لقطات حقيقية (Chromium headless + SwiftShader) في `screenshots/`:
-menu / corridor / morgue / mobile. أوضاع تصوير: `?demo=menu|corridor|morgue|reception`
+menu / corridor / morgue / mobile / forest / eyes / entity-new. أوضاع تصوير: `?demo=menu|corridor|morgue|reception|forest|entity`
 و`?quality=low|medium|high` و`?touch=1`.
 
 ## المهارات المطبقة فعلًا (من awesome-gamedev-agent-skills)
@@ -42,7 +43,7 @@ menu / corridor / morgue / mobile. أوضاع تصوير: `?demo=menu|corridor|m
 - survival-crafting (جزئيًا): إدارة موارد نادرة (بطارية/عقل/طاقة) — لا crafting فعلي
 
 ## حدود بصراحة
-- الكيان نموذج إجرائي من أشكال بدائية (لا موديلات خارجية) — الرعب من الظل والصوت والحركة
+- الكيان موديل CC0 جاهز ثابت بلا هيكل؛ الحركة من نظام اللعبة (انظر قسم الأصول)
 - لا post-processing (للحفاظ على الأداء)؛ الحبيبات والـ vignette بـ CSS
 - ذكاء الوحش توجيه عبر نقاط أبواب/ممر، لا navmesh كامل
 - الصوت لم يُسمع فعليًا في بيئة البناء (headless) — مبني برمجيًا ويحتاج سماعًا بشريًا للضبط
@@ -54,4 +55,33 @@ menu / corridor / morgue / mobile. أوضاع تصوير: `?demo=menu|corridor|m
 - **الكيان** `assets/models/entity.glb`: موديل «Scary Monster Creature» الجاهز، ترخيص **CC0 1.0** (استخدام تجاري وتعديل وإعادة توزيع بلا إسناد إلزامي)، المصدر: https://mint.gg/free-3d-models/scary-monster-creature — 1.8MB، 19,214 مثلثًا، ثابت بلا هيكل عظمي؛ الحركة من نظام اللعبة (تمايل/التواء/مطاردة) وبؤبؤ متوهج مضاف.
 - **الكرسي المتحرك** `assets/models/wheelchair.glb`: «Wheelchair 01» بقلم Garreth Dean من Poly Haven، ترخيص **CC0 1.0**، المصدر: https://mint.gg/free-3d-models/folding-wheelchair — 867KB.
 - بحثنا عن موديل كيان واقعي متحرك (rigged) بترخيص CC0 واضح وحجم خفيف: المتاح المجاني الواضح إما وحوش Quaternius الكرتونية المتحركة (CC0 لكن شكلها لطيف لا مرعب) أو موديلات واقعية ثابتة؛ اخترنا الواقعي الثابت الأرعب وحرّكناه بنظام اللعبة. إن فشل تحميل أي موديل، ترجع اللعبة تلقائيًا للشكل الإجرائي الاحتياطي.
+- **أشجار/بيئة الغابة والأثاث** `assets/models/kenney-*.glb`: من حزمتي Kenney
+  **Nature Kit (2.1)** و**Furniture Kit**، ترخيص **CC0 1.0** (نص الترخيص داخل الحزمتين:
+  «free to use in personal, educational and commercial projects»)، المصدر الرسمي
+  https://kenney.nl/assets/nature-kit وhttps://kenney.nl/assets/furniture-kit
+  (نُزّلت النسخ المؤرشفة من OpenGameArt: https://opengameart.org/content/furniture-kit).
+  المستعمل: صنوبر طويل A/C، صنوبر افتراضي (الطبقة البعيدة)، شجرة رفيعة/مفصّلة داكنة،
+  جذوع مقطوعة، صخور، جذع ساقط، شجيرات، عشب، سرير مفرد، كرسي، طاولة، مكتب، خزانة أدراج،
+  مكتبة مغلقة/مفتوحة، مغسلة، مرحاض — كلها ٧٢–٤٥٦ مثلثًا. حُوّلت من OBJ+MTL الأصلية إلى
+  GLB بألوان رؤوس (vertex colours) مكتومة/مظللة لتناسب الليل، دون تغيير الهندسة،
+  وتُعرض بـ InstancedMesh (أشجار/صخور/عشب) أو clone (أثاث).
+- **جذع شجرة ميتة ساقط** `assets/models/polyhaven-dead-tree-trunk.glb`: «Dead Tree Trunk»
+  بقلم Jenelle van Heerden وRico Cilliers من Poly Haven، ترخيص **CC0 1.0**،
+  المصدر https://mint.gg/free-3d-models/dead-tree-trunk — 952KB، 19,497 مثلثًا؛
+  نسختان فقط قرب الطريق، ويُتخطى على الجودة الخفيفة. موديلات Poly Haven الواقعية
+  للأشجار الحية (pine_tree_01 إلخ) ملايين المثلثات فلا تصلح للاب قديم/فون.
+- بحثنا أيضًا في Quaternius (Stylized Nature MegaKit، CC0): موديلاته أثقل (DeadTree
+  نحو ٦ آلاف مثلث و2.6MB للواحد) وتنزيله المباشر غير متاح بلا حساب/JS، فاخترنا Kenney الأخف.
 - Three.js وGLTFLoader في `vendor/` بترخيص MIT (انظر THREE-LICENSE.txt).
+
+## ما بقي إجرائيًا وليه
+- **العمارة**: جدران/أرضيات/أسقف/أبواب المستشفى والطريق الترابي والضباب والقمر والنجوم —
+  هندسة مستوى لا موديلات جاهزة لها، وخاماتها Canvas إجرائية.
+- **عناصر مستشفى متخصصة** لا يوجد لها موديل CC0 خفيف واضح: طاولة العمليات ومصباحها،
+  أسرّة المشرحة المعدنية وخزائن الجثث، حوامل المحاليل (IV)، السرير الذي تحته جسد مغطى،
+  كاونتر الاستقبال والشاشة، المرآة، اللافتات، المفاتيح/الملفات/البطاريات (pickups)،
+  التمائم المعلقة وبوابة الهروب والمذبح الحجري.
+- **عيون الضلمة وظل الجسم واليد والوجه والظل العابر** (`src/hauntings.js`): رسم Canvas
+  للعين + ظل شبه شفاف — مقصود أن تكون شبه غير مرئية، ولا موديل جاهز يناسبها.
+- **احتياطي إجرائي**: كل قطعة مستبدَلة بموديل تبقى موجودة مخفية وتظهر فقط إن فشل
+  تحميل الموديل، حتى لا تفرغ الغابة/الغرف عند أي خطأ ملف.
