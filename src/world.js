@@ -21,6 +21,7 @@ export const ROOMS = {
   corridor:  { name: 'الممر', x: [-20, 20], z: [-1.8, 1.8], links: Object.keys({ reception: 1, patient3: 1, bathroom: 1, pharmacy: 1, basement: 1, patient1: 1, patient2: 1, operating: 1, office: 1, morgue: 1 }) },
 };
 export function roomAt(x, z) {
+  if (z > 13.2) return 'forest';
   for (const [id, r] of Object.entries(ROOMS)) {
     if (x >= r.x[0] && x <= r.x[1] && z >= r.z[0] && z <= r.z[1]) return id;
   }
@@ -564,7 +565,7 @@ export function buildWorld(scene, quality) {
   }
   pickup('key', 8.0, 1.05, -10.8, 'مفتاح مكتب المدير');
   pickup('key', 16.3, 1.25, -8.6, 'مفتاح المشرحة');
-  pickup('key', 14.2, 1.62, 11.9, 'مفتاح القبو');
+  pickup('key', -30, 1.25, 54, 'مفتاح الغابة');
   pickup('file', -16.4, 1.32, 6.2, 'ملف الاستقبال');
   pickup('file', -8.0, 1.0, -12.3, 'ملف مريض');
   pickup('file', -3.1, 1.0, -11.8, 'تقرير العمليات');
@@ -576,8 +577,132 @@ export function buildWorld(scene, quality) {
   pickup('battery', 5.6, 1.05, 12.4, 'بطارية');
   pickup('battery', 18.9, 0.55, 4.2, 'بطارية');
   pickup('battery', -13.2, 0.85, 10.5, 'بطارية');
+  pickup('battery', -24, 0.8, 34, 'بطارية الغابة');
+  pickup('battery', 18, 0.8, 48, 'بطارية الغابة');
 
+  // ================= OPEN WORLD: dark forest south of the hospital =================
+  // Gate path from exit door (x=-16,z=13) through forest to escape gate (z=68).
+  // Instanced trees/rocks for performance; shrine holds the forest key.
+  const forest = new THREE.Group(); group.add(forest);
+  const groundMat = new THREE.MeshStandardMaterial({ color: 0x1e3226, roughness: 1 });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(96, 62), groundMat);
+  ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.02, 44);
+  ground.receiveShadow = true; forest.add(ground);
+  const pathMat = new THREE.MeshStandardMaterial({ color: 0x3d3a2f, roughness: 1 });
+  const path = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 56), pathMat);
+  path.rotation.x = -Math.PI / 2; path.position.set(-16, 0.005, 41);
+  path.receiveShadow = true; forest.add(path);
+  const path2 = new THREE.Mesh(new THREE.PlaneGeometry(30, 2.6), pathMat);
+  path2.rotation.x = -Math.PI / 2; path2.position.set(-23, 0.006, 54);
+  forest.add(path2);
+  // moon + stars + moonlight
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(3.2, 20, 16),
+    new THREE.MeshBasicMaterial({ color: 0xdfe8f2, fog: false }));
+  moon.position.set(38, 42, 95); forest.add(moon);
+  const moonHalo = new THREE.Mesh(new THREE.SphereGeometry(4.6, 20, 16),
+    new THREE.MeshBasicMaterial({ color: 0x8fa8c8, transparent: true, opacity: 0.16, fog: false }));
+  moonHalo.position.copy(moon.position); forest.add(moonHalo);
+  const moonLight = new THREE.DirectionalLight(0x9db8d8, 1.25);
+  moonLight.position.set(30, 40, 70); forest.add(moonLight);
+  const starGeo = new THREE.BufferGeometry();
+  const starPos = new Float32Array(420 * 3);
+  for (let i = 0; i < 420; i++) {
+    starPos[i * 3] = (Math.random() - 0.5) * 220;
+    starPos[i * 3 + 1] = 28 + Math.random() * 55;
+    starPos[i * 3 + 2] = 30 + Math.random() * 130;
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  forest.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xcdd9ea, size: 0.35, fog: false, transparent: true, opacity: 0.85 })));
+  // instanced dead pines: trunk + 2 canopy cones + bare branches via cone
+  const treeCount = 170;
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x241a12, roughness: 1 });
+  const canopyMat = new THREE.MeshStandardMaterial({ color: 0x173423, roughness: 1 });
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.30, 4.6, 7), trunkMat, treeCount);
+  const canopies = new THREE.InstancedMesh(new THREE.ConeGeometry(1.7, 5.2, 8), canopyMat, treeCount);
+  const canopies2 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.15, 3.6, 8), canopyMat, treeCount);
+  const dummy = new THREE.Object3D();
+  let placed = 0, guard = 0;
+  while (placed < treeCount && guard++ < 4000) {
+    const x = (Math.random() - 0.5) * 92, z = 15 + Math.random() * 58;
+    if (Math.abs(x + 16) < 3.4 && z < 70) continue;              // keep path clear
+    if (Math.hypot(x + 30, z - 54) < 5) continue;                // shrine clearing
+    if (Math.abs(z - 54) < 2.6 && x > -38 && x < -8) continue;   // shrine path
+    const s = 0.8 + Math.random() * 0.9;
+    dummy.position.set(x, 2.3 * s, z);
+    dummy.rotation.set((Math.random() - 0.5) * 0.09, Math.random() * 6.28, (Math.random() - 0.5) * 0.09);
+    dummy.scale.setScalar(s); dummy.updateMatrix();
+    trunks.setMatrixAt(placed, dummy.matrix);
+    dummy.position.y = (4.6 + 2.2) * s; dummy.updateMatrix();
+    canopies.setMatrixAt(placed, dummy.matrix);
+    dummy.position.y = (4.6 + 4.6) * s; dummy.updateMatrix();
+    canopies2.setMatrixAt(placed, dummy.matrix);
+    if (placed % 2 === 0) colliders.push({ minX: x - 0.32, maxX: x + 0.32, minZ: z - 0.32, maxZ: z + 0.32 });
+    placed++;
+  }
+  trunks.count = canopies.count = canopies2.count = placed;
+  trunks.castShadow = canopies.castShadow = true;
+  forest.add(trunks, canopies, canopies2);
+  // rocks + stumps + hanging effigies (stick figures that sway — pure dread)
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x3c4145, roughness: 0.95 });
+  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.7, 0), rockMat, 46);
+  for (let i = 0; i < 46; i++) {
+    dummy.position.set((Math.random() - 0.5) * 90, 0.18, 15 + Math.random() * 57);
+    dummy.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    dummy.scale.setScalar(0.4 + Math.random() * 1.3); dummy.updateMatrix();
+    rocks.setMatrixAt(i, dummy.matrix);
+  }
+  forest.add(rocks);
+  const effigies = [];
+  const stickMat = new THREE.MeshStandardMaterial({ color: 0x1c140d, roughness: 1 });
+  for (const [ex, ez] of [[-19, 26], [-13, 38], [-20, 47], [-11, 58], [-26, 50], [6, 30], [-34, 60]]) {
+    const eff = new THREE.Group(); eff.position.set(ex, 3.1, ez);
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.1, 5), stickMat);
+    rope.position.y = 0.55; eff.add(rope);
+    const vBar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.95, 6), stickMat);
+    vBar.position.y = -0.45; eff.add(vBar);
+    const hBar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.7, 6), stickMat);
+    hBar.rotation.z = Math.PI / 2; hBar.position.y = -0.28; eff.add(hBar);
+    const eHead = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0xa79c86, roughness: 0.7 }));
+    eHead.scale.y = 1.35; eHead.position.y = -0.08; eff.add(eHead);
+    forest.add(eff); effigies.push(eff);
+  }
+  // shrine: stone altar + candles where the forest key floats
+  const altar = box(rockMat, 2.4, 1.0, 1.2, -30, 0.5, 54.8, { collide: true, shadow: true });
+  forest.add(altar);
+  for (const cx of [-31.1, -28.9]) {
+    const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.28, 8),
+      new THREE.MeshStandardMaterial({ color: 0xd8cfb8, emissive: 0xff9a3c, emissiveIntensity: 0.55 }));
+    candle.position.set(cx, 1.14, 54.8); forest.add(candle);
+    const cl = new THREE.PointLight(0xff9a3c, 2.4, 6.5, 2);
+    cl.position.set(cx, 1.45, 54.8); forest.add(cl);
+  }
+  for (let i = 0; i < 6; i++) { // standing stones ring
+    const a = (i / 6) * Math.PI * 2;
+    const stone = box(rockMat, 0.55, 1.7 + (i % 3) * 0.4, 0.4, -30 + Math.cos(a) * 3.6, 0.85, 54 + Math.sin(a) * 3.6, { ry: a, collide: true, shadow: true });
+    forest.add(stone);
+  }
+  // perimeter fence + escape gate at far end of path (win door, needs 3 keys)
+  const fenceMat = M.darkMetal;
+  for (let x = -46; x <= 46; x += 2.3) {
+    if (Math.abs(x + 16) < 2.2) continue;
+    const post = new THREE.Mesh(boxGeo(0.09, 2.6, 0.09), fenceMat);
+    post.position.set(x, 1.3, 68); forest.add(post);
+  }
+  const rail = new THREE.Mesh(boxGeo(94, 0.07, 0.07), fenceMat);
+  rail.position.set(0, 2.45, 68); forest.add(rail);
+  const rail2 = rail.clone(); rail2.position.y = 1.25; forest.add(rail2);
+  colliders.push({ minX: -47, maxX: -17.6, minZ: 67.8, maxZ: 68.2 });
+  colliders.push({ minX: -14.4, maxX: 47, minZ: 67.8, maxZ: 68.2 });
+  const gateDoor = makeDoor(-16.75, 68, 0, { exit: true, name: 'forestGate' });
+  const gateSignTex = signTexture('بوابة الهروب ✚', '#0d2a16', '#7fe08a');
+  const gateSign = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.5),
+    new THREE.MeshStandardMaterial({ map: gateSignTex, emissive: 0x2e7d4f, emissiveMap: gateSignTex, emissiveIntensity: 0.9 }));
+  gateSign.position.set(-16, 2.95, 67.8); gateSign.rotation.y = Math.PI; forest.add(gateSign);
   return {
+    colliders, doors, exitDoor, gateDoor, pickups, flickerLights, eventWheelchair, effigies,
+    forestBounds: { minX: -45, maxX: 45, minZ: 13, maxZ: 67.6 },
+    shrine: { x: -30, z: 54 },
     colliders, doors, exitDoor, pickups, flickerLights, eventWheelchair,
     spawn: { x: -16, z: 10.6, yaw: 0 }, // facing into reception (-z is yaw 0; spawn faces corridor)
     exitPos: { x: -16, z: 13 },

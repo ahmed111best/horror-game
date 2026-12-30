@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: horror-game
+    runtime: static
+    plan: free
+    buildCommand: ""
+    staticPublishPath: .
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: public, max-age=3600

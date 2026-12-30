@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import * as L from './logic.js';
 import { buildWorld, doorCollider, ROOMS, roomAt, roomCenter } from './world.js';
 import { buildMonster, animateMonster } from './monster.js';
+import { buildHauntings, placeEyes, updateHauntings } from './hauntings.js';
 import { HorrorAudio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -63,6 +64,8 @@ const world = buildWorld(scene, Q);
 const monsterModel = buildMonster(); scene.add(monsterModel.group);
 const apparition = buildMonster(); scene.add(apparition.group); // peripheral-vision figure
 apparition.aura.intensity = 0.7;
+const haunt = buildHauntings(scene);
+let hauntTimer = DEMO ? 99999 : 18, faceInFaceTimer = 75, faceInFaceUntil = 0;
 
 window.__boot?.(62, 'جارٍ إطفاء الأنوار…');
 // flashlight (materials-lighting: one shadow-casting spot, fitted shadow camera)
@@ -93,11 +96,11 @@ const trauma = L.createTrauma();
 const pos = { x: world.spawn.x, z: world.spawn.z };
 let yaw = world.spawn.yaw, pitch = 0, eyeH = 1.62, bobPhase = 0, stepAcc = 0;
 let started = false, paused = false, ended = false, startTime = 0;
-let danger = 0, heartTimer = 0, breathTimer = 0, whisperTimer = 14, ambientTimer = 6;
+let danger = 0, heartTimer = 0, breathTimer = 0, whisperTimer = 14, ambientTimer = 6, entityVoiceTimer = 8;
 let spawnTimer = 20, eventTimer = 16, apparitionTimer = 26, apparitionUntil = 0;
 let lightsOutUntil = 0, finalChase = false, deathSeq = 0, winSeq = 0;
 let route = [], routeTimer = 0, monsterStepAcc = 0, lastRoom = 'reception';
-let scripted = { morgue: false, firstKey: false, bathroom: false, office: false };
+let scripted = { morgue: false, firstKey: false, bathroom: false, office: false, forest: false };
 const reduce = () => audio.reduceHorror;
 const elapsed = () => (performance.now() - startTime) / 1000;
 
@@ -115,6 +118,7 @@ addEventListener('keydown', (e) => {
   if (!started || paused || ended) return;
   if (e.code === 'KeyE' || e.code === 'Enter') doInteract();
   if (e.code === 'KeyF') toggleFlash();
+  if (e.code === 'KeyG') cycleFlashMode();
 });
 addEventListener('keyup', (e) => { if (ACTIONS[e.code]) keys.delete(ACTIONS[e.code]); });
 addEventListener('contextmenu', (e) => e.preventDefault());
@@ -170,7 +174,12 @@ if (isTouch) {
   addEventListener('touchend', endTouch); addEventListener('touchcancel', endTouch);
   const bindBtn = (id, fn) => $(id).addEventListener('touchstart', (e) => { e.preventDefault(); fn(e.currentTarget); }, { passive: false });
   bindBtn('btn-interact', () => doInteract());
-  bindBtn('btn-flash', () => toggleFlash());
+  let lastFlashTap = 0;
+  bindBtn('btn-flash', () => {
+    const nowTap = performance.now();
+    if (nowTap - lastFlashTap < 380) cycleFlashMode(); else toggleFlash();
+    lastFlashTap = nowTap;
+  });
   bindBtn('btn-run', (el) => { touchRun = !touchRun; el.classList.toggle('active', touchRun); });
   bindBtn('btn-crouch', (el) => { touchCrouch = !touchCrouch; el.classList.toggle('active', touchCrouch); });
 }
@@ -193,8 +202,8 @@ function toast(text, ms = 4200) {
 function updateObjective() {
   const obj = L.objectiveFor(player);
   $('objective-text').textContent = obj === 'keys'
-    ? `🔑 اجمع المفاتيح الثلاثة (${arNum(player.keys)}/٣) — مكتب المدير • المشرحة • القبو`
-    : '🚪 اهرب! باب الخروج في الاستقبال — وهو قادم…';
+    ? `🔑 اجمع المفاتيح الثلاثة (${arNum(player.keys)}/٣) — مكتب المدير • المشرحة • مذبح الغابة`
+    : '🌲 اهرب! بوابة الهروب في آخر طريق الغابة — وهو قادم…';
   $('c-keys').textContent = `🗝️ ${arNum(player.keys)}/٣`;
   $('c-files').textContent = `🗂️ ${arNum(player.files)}/٥`;
 }
@@ -202,13 +211,16 @@ const mapCtx = $('minimap').getContext('2d');
 function drawMinimap() {
   const c = $('minimap'), ctx = mapCtx, W = c.width, H = c.height;
   ctx.clearRect(0, 0, W, H);
-  const sx = (x) => ((x + 20) / 40) * W, sz = (z) => ((z + 13) / 26) * H;
+  const sx = (x) => ((x + 46) / 92) * W, sz = (z) => ((z + 13) / 83) * H;
+  ctx.fillStyle = 'rgba(28,60,40,0.55)';
+  ctx.fillRect(sx(-46), sz(13), sx(46) - sx(-46), sz(68) - sz(13)); // forest
   ctx.fillStyle = 'rgba(120,140,125,0.20)';
   for (const r of Object.values(ROOMS)) ctx.fillRect(sx(r.x[0]), sz(r.z[0]), sx(r.x[1]) - sx(r.x[0]), sz(r.z[1]) - sz(r.z[0]));
   ctx.strokeStyle = 'rgba(190,205,190,0.55)'; ctx.lineWidth = 1;
   for (const r of Object.values(ROOMS)) ctx.strokeRect(sx(r.x[0]), sz(r.z[0]), sx(r.x[1]) - sx(r.x[0]), sz(r.z[1]) - sz(r.z[0]));
+  ctx.fillStyle = '#c9a227'; ctx.beginPath(); ctx.arc(sx(-30), sz(54), 2.6, 0, 7); ctx.fill(); // shrine
   ctx.fillStyle = player.keys >= 3 ? '#7fe08a' : '#e05a4a';
-  ctx.fillRect(sx(-16) - 3, sz(12.6) - 2, 6, 4); // exit
+  ctx.fillRect(sx(-16) - 3, sz(68) - 2, 6, 4); // escape gate
   if (monster.state === 'hunt') { ctx.fillStyle = '#ff3b2e'; ctx.beginPath(); ctx.arc(sx(monster.x), sz(monster.z), 3.4, 0, 7); ctx.fill(); }
   ctx.save();
   ctx.translate(sx(pos.x), sz(pos.z)); ctx.rotate(-yaw);
@@ -239,6 +251,19 @@ function toggleFlash() {
   if (!player.flashlightOn && player.battery <= 0) { toast('🔦 البطارية فارغة! ابحث عن بطارية.'); audio.click(); return; }
   player.flashlightOn = !player.flashlightOn;
   audio.click();
+}
+// Flashlight modes: wide flood / focused beam / strobe — different drain.
+const FLASH_MODES = [
+  { id: 'wide', label: 'نور واسع كبير', angle: 0.72, intensity: 46, distance: 22, penumbra: 0.85, drain: 1.35 },
+  { id: 'focused', label: 'نور مركز مستقيم', angle: 0.30, intensity: 85, distance: 38, penumbra: 0.35, drain: 0.8 },
+  { id: 'strobe', label: 'وميض ستروب', angle: 0.55, intensity: 95, distance: 28, penumbra: 0.5, drain: 1.9 },
+];
+let flashModeIdx = 1;
+function cycleFlashMode() {
+  flashModeIdx = (flashModeIdx + 1) % FLASH_MODES.length;
+  if (!player.flashlightOn && player.battery > 0) player.flashlightOn = true;
+  audio.click();
+  toast(`🔦 وضع الكشاف: ${FLASH_MODES[flashModeIdx].label}`, 2200);
 }
 const FILE_LORE = [
   '«يوم ١٢: المريض في غرفة ٣ يهمس باسم لم يسمعه أحد… ثم صمتت كل الأجهزة معًا.»',
@@ -272,15 +297,19 @@ function doInteract() {
     }
   } else if (t.type === 'door') {
     const door = t.door;
-    if (door.exit) {
+    if (door.name === 'forestGate') {
       if (!L.canOpenExit(player)) {
         audio.lockedRattle(); L.addTrauma(trauma, 0.12);
-        toast(`🔒 الباب مقفل بثلاثة أقفال… معك ${arNum(player.keys)}/٣ مفاتيح.`);
+        toast(`🔒 بوابة الهروب مقفلة بثلاثة أقفال… معك ${arNum(player.keys)}/٣ مفاتيح.`);
         return;
       }
       door.target = 1; audio.doorCreak(true);
       winSeq = 0.0001; ended = true;
       return;
+    }
+    if (door.name === 'exit' && door.target < 0.5) {
+      toast('🌲 باب الغابة… مفتاح المذبح وبوابة الهروب بره. لا تتوه بين الشجر.', 4200);
+      audio.moan(0.6, false);
     }
     door.target = door.target > 0.5 ? 0 : 1;
     audio.doorCreak(door.target > 0.5);
@@ -296,10 +325,18 @@ function startFinalChase() {
   finalChase = true;
   audio.suddenSilence(reduce() ? 0.7 : 1.5);
   setTimeout(() => { if (!ended) { audio.scream(); L.addTrauma(trauma, 0.55); spawnMonster(true); } }, reduce() ? 800 : 1650);
-  toast('⚠️ سمعك… اهرب إلى باب الخروج في الاستقبال!', 5000);
+  toast('⚠️ سمعك… اهرب عبر الغابة إلى بوابة الهروب!', 5000);
 }
 const DOOR_X = { patient1: -16, patient2: -8, operating: 0, office: 8, morgue: 16, reception: -16, patient3: -8, bathroom: 0, pharmacy: 8, basement: 16 };
 function farSpawnPoint() {
+  if (pos.z > 13.2) { // forest: spawn between the trees, out of sight
+    for (let i = 0; i < 8; i++) {
+      const x = L.clamp(pos.x + (Math.random() - 0.5) * 36, -43, 43);
+      const z = L.clamp(pos.z + (Math.random() - 0.5) * 36, 15, 66);
+      if (Math.hypot(x - pos.x, z - pos.z) > 14) return { x, z };
+    }
+    return { x: pos.x > 0 ? -38 : 38, z: 60 };
+  }
   const candidates = [];
   for (const id of Object.keys(DOOR_X)) {
     const c = roomCenter(id);
@@ -326,8 +363,8 @@ function vanishMonster() {
 // peripheral apparition: stands at edge of vision, gone when looked at directly
 function spawnApparition() {
   const side = Math.random() < 0.5 ? -1 : 1;
-  const ang = yaw + side * (1.05 + Math.random() * 0.35); // ~60-80° off-axis
-  const dist = 5.5 + Math.random() * 3;
+  const ang = yaw + side * (0.85 + Math.random() * 0.3); // closer, ~50-65° off-axis
+  const dist = 3.4 + Math.random() * 1.8;
   const ax = pos.x - Math.sin(ang) * dist, az = pos.z - Math.cos(ang) * dist;
   if (ax < -19.4 || ax > 19.4 || az < -12.4 || az > 12.4) return;
   if (L.segmentBlocked(pos.x, pos.z, ax, az, world.colliders)) return;
@@ -365,6 +402,14 @@ function randomEvent() {
 // ---------- monster movement: route via doors/corridor ----------
 function buildRoute() {
   const mRoom = roomAt(monster.x, monster.z), pRoom = roomAt(pos.x, pos.z);
+  if (mRoom === 'forest' || pRoom === 'forest') {
+    // open world: route via hospital exit door when crossing inside/outside
+    const pts = [];
+    if ((mRoom === 'forest') !== (pRoom === 'forest')) pts.push({ x: -16, z: 13.8 }, { x: -16, z: 11.5 });
+    pts.push({ x: monster.state === 'search' ? monster.lastSeenX : pos.x, z: monster.state === 'search' ? monster.lastSeenZ : pos.z });
+    route = pts;
+    return;
+  }
   const pts = [];
   const doorPt = (room, inside) => {
     const north = ROOMS[room].z[1] <= -1.8;
@@ -445,10 +490,10 @@ function endScreen(won) {
 function die() {
   if (ended) return;
   ended = true; deathSeq = 0.0001;
-  const fx = pos.x - Math.sin(yaw) * 0.62, fz = pos.z - Math.cos(yaw) * 0.62;
+  const fx = pos.x - Math.sin(yaw) * 0.78, fz = pos.z - Math.cos(yaw) * 0.78;
   monster.x = fx; monster.z = fz;
   monsterModel.group.visible = true;
-  monsterModel.group.position.set(fx, 0.12, fz);
+  monsterModel.group.position.set(fx, -0.55, fz); // face level with camera, lunges in
   monsterModel.group.rotation.y = Math.atan2(pos.x - fx, pos.z - fz);
   audio.scream(); audio.sting(true);
   L.addTrauma(trauma, 1);
@@ -513,7 +558,15 @@ function tick() {
     if (deathSeq > 0) {
       deathSeq += dt;
       animateMonster(monsterModel, t, 3, true);
-      monsterModel.group.position.y = 0.12 + Math.sin(deathSeq * 30) * 0.02;
+      // lunge: face rushes from 0.78m to 0.34m while shaking violently
+      const lunge = Math.min(1, deathSeq / 0.28);
+      const dist = 0.78 - lunge * lunge * 0.44;
+      monsterModel.group.position.set(
+        pos.x - Math.sin(yaw) * dist + Math.sin(deathSeq * 55) * 0.03,
+        -0.55 + lunge * 0.10 + Math.sin(deathSeq * 47) * 0.025,
+        pos.z - Math.cos(yaw) * dist + Math.cos(deathSeq * 61) * 0.03,
+      );
+      monsterModel.group.rotation.y = Math.atan2(pos.x - monsterModel.group.position.x, pos.z - monsterModel.group.position.z);
       if (deathSeq > 1.15) { $('fade-black').style.opacity = 1; }
       if (deathSeq > 1.9 && deathSeq < 99) { deathSeq = 99; endScreen(false); }
     } else if (winSeq > 0) {
@@ -550,8 +603,11 @@ function tick() {
     eyeH + Math.sin(pitch) * lookDist - 0.25,
     pos.z - Math.cos(yaw) * Math.cos(pitch) * lookDist,
   );
-  let flashI = player.flashlightOn ? 55 : 0;
+  const fm = FLASH_MODES[flashModeIdx];
+  flash.angle = fm.angle; flash.distance = fm.distance; flash.penumbra = fm.penumbra;
+  let flashI = player.flashlightOn ? fm.intensity : 0;
   if (player.flashlightOn) {
+    if (fm.id === 'strobe') flashI *= (Math.sin(t * 26) > 0.15 ? 1 : 0.04); // strobe pulses
     if (danger > 0.45 && Math.random() < (danger - 0.4) * (reduce() ? 0.25 : 0.55)) flashI *= Math.random() * 0.35; // sputters near entity
     if (player.battery < 18) flashI *= 0.55 + 0.45 * Math.abs(Math.sin(t * 9)) * (Math.random() < 0.12 ? 0.2 : 1);
   }
@@ -559,6 +615,9 @@ function tick() {
   playerGlow.position.set(pos.x, eyeH, pos.z);
   playerGlow.intensity = player.flashlightOn ? 1.2 : 0.55;
 
+  // forest fog is thinner so moon/trees read; hospital fog stays suffocating
+  const targetFog = pos.z > 13.2 ? 0.020 : (qualityName === 'low' ? 0.055 : 0.042);
+  scene.fog.density = L.damp(scene.fog.density, targetFog, 1.2, dt);
   renderer.render(scene, camera);
 }
 
@@ -581,7 +640,8 @@ function updateGame(dt, t) {
   pos.x += vx * dt; pos.z += vz * dt;
   const boxes = world.colliders.concat(world.doors.map(doorCollider).filter(Boolean));
   const solved = L.collideCircle(pos, 0.34, boxes);
-  pos.x = L.clamp(solved.x, -19.55, 19.55); pos.z = L.clamp(solved.z, -12.55, 12.55);
+  if (solved.z > 13.2) { pos.x = L.clamp(solved.x, -45, 45); pos.z = L.clamp(solved.z, -12.55, 67.6); }
+  else { pos.x = L.clamp(solved.x, -19.55, 19.55); pos.z = L.clamp(solved.z, -12.55, 12.55); }
   eyeH = L.damp(eyeH, player.crouching ? 1.08 : 1.62, 9, dt);
   strafeTilt = L.damp(strafeTilt, -ix * 0.016, 8, dt);
   bobAmp = L.damp(bobAmp, moving ? (player.running ? 0.052 : player.crouching ? 0.014 : 0.034) : 0, 7, dt);
@@ -593,7 +653,7 @@ function updateGame(dt, t) {
   }
 
   // resources
-  L.tickBattery(player, dt);
+  L.tickBattery(player, dt, (100 / 150) * FLASH_MODES[flashModeIdx].drain);
   const mDist = monster.state === 'hidden' ? Infinity : Math.hypot(monster.x - pos.x, monster.z - pos.z);
   const lit = player.flashlightOn || world.flickerLights.some(f => f.on && Math.hypot(f.light.position.x - pos.x, f.light.position.z - pos.z) < 6.5);
   L.tickSanity(player, dt, { lit, monsterDist: mDist, reduceHorror: reduce() });
@@ -603,7 +663,13 @@ function updateGame(dt, t) {
   const room = roomAt(pos.x, pos.z);
   if (room !== lastRoom) {
     lastRoom = room;
-    $('room-name').textContent = ROOMS[room].name;
+    $('room-name').textContent = room === 'forest' ? '🌲 الغابة المظلمة' : ROOMS[room].name;
+    if (room === 'forest' && !scripted.forest) {
+      scripted.forest = true;
+      audio.suddenSilence(reduce() ? 0.5 : 1.1);
+      setTimeout(() => { if (!ended) { audio.owl?.(-0.7); audio.moan(0.8, false); } }, 1300);
+      toast('🌲 الغابة… عيون بين الشجر. المذبح غرب الطريق، والبوابة في آخره.', 5200);
+    }
     if (room === 'morgue' && !scripted.morgue) {
       scripted.morgue = true;
       audio.suddenSilence(reduce() ? 0.6 : 1.4);
@@ -625,8 +691,10 @@ function updateGame(dt, t) {
   if (currentTarget) {
     const label = currentTarget.type === 'pickup'
       ? `✋ خذ ${currentTarget.pickup.label}`
-      : currentTarget.door.exit
-        ? (L.canOpenExit(player) ? '🚪 افتح باب الخروج واهرب!' : `🔒 باب الخروج — يحتاج ٣ مفاتيح (${arNum(player.keys)}/٣)`)
+      : currentTarget.door.name === 'forestGate'
+        ? (L.canOpenExit(player) ? '🌲 افتح بوابة الهروب واهرب!' : `🔒 بوابة الهروب — تحتاج ٣ مفاتيح (${arNum(player.keys)}/٣)`)
+        : currentTarget.door.name === 'exit'
+          ? (currentTarget.door.target > 0.5 ? '🚪 أغلق باب الغابة' : '🌲 افتح باب الغابة')
         : currentTarget.door.target > 0.5 ? '🚪 أغلق الباب' : '🚪 افتح الباب';
     if (prompt.textContent !== label) prompt.textContent = (isTouch ? '' : '[E] ') + label;
     prompt.classList.remove('hidden');
@@ -647,7 +715,7 @@ function updateGame(dt, t) {
     const canSee = !blocked && mDist < 17 && (Math.abs(facing) < 1.85 || mDist < 4.2);
     const heard = mDist < L.noiseRadius(player, moving) && !blocked || mDist < L.noiseRadius(player, moving) * 0.45;
     const wasState = monster.state;
-    const res = L.tickMonster(monster, dt, { dist: mDist, canSee, heardNoise: heard, px: pos.x, pz: pos.z });
+    const res = DEMO ? { changed: false } : L.tickMonster(monster, dt, { dist: mDist, canSee, heardNoise: heard, px: pos.x, pz: pos.z });
     if (res.changed) {
       if (res.to === 'hunt' && wasState !== 'hunt') {
         audio.growl(L.clamp((monster.x - pos.x) / 8, -1, 1), 0.2);
@@ -710,6 +778,22 @@ function updateGame(dt, t) {
     audio.whisper(Math.random() * 2 - 1, player.sanity < 45);
     whisperTimer = (reduce() ? 26 : 15) + Math.random() * 18 - (100 - player.sanity) * 0.07;
   }
+  // entity voice proximity: breathing / moaning / whispering grows as it nears
+  entityVoiceTimer -= dt;
+  if (entityVoiceTimer <= 0) {
+    if (monster.state !== 'hidden' && mDist < 15) {
+      const pan = L.clamp((monster.x - pos.x) / 7, -1, 1);
+      const closeness = L.clamp(1 - mDist / 15, 0.1, 1);
+      const roll = Math.random();
+      if (mDist < 6 && roll < 0.45) audio.entityBreath(pan, 0.05 + closeness * 0.16);
+      else if (roll < 0.72) audio.moan(pan, mDist < 8);
+      else audio.whisper(pan, mDist < 7);
+      entityVoiceTimer = (reduce() ? 11 : 6.5) - closeness * 3.5 + Math.random() * 3;
+    } else {
+      if (Math.random() < 0.4) audio.moan(Math.random() * 2 - 1, false); // somewhere in the building
+      entityVoiceTimer = 13 + Math.random() * 12;
+    }
+  }
   ambientTimer -= dt;
   if (ambientTimer <= 0) {
     if (Math.random() < 0.55) audio.drip(Math.random() * 2 - 1);
@@ -740,6 +824,105 @@ function updateGame(dt, t) {
     }
   }
 
+  // ---- hauntings director: eyes in darkness, shadows, hand, momentary face ----
+  const lookDiffTo = (x, z) => {
+    let d = Math.atan2(x - pos.x, z - pos.z) - (Math.PI - yaw);
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  };
+  const hauntEvents = updateHauntings(haunt, { now, t, px: pos.x, pz: pos.z, yaw, flashlightOn: player.flashlightOn, lookDiffTo });
+  if (hauntEvents.includes('eyesVanish')) { player.sanity = L.clamp(player.sanity - 2.5, 0, 100); }
+  hauntTimer -= dt;
+  if (hauntTimer <= 0 && monster.state !== 'hunt') {
+    const inForest = pos.z > 13.2;
+    const roll = Math.random();
+    const losBoxes = world.colliders;
+    const blockedFn = (x1, z1, x2, z2) => L.segmentBlocked(x1, z1, x2, z2, losBoxes);
+    if (roll < 0.34) { // white eyes
+      if (placeEyes(haunt.whiteEyes, pos.x, pos.z, yaw, now, blockedFn)) audio.whisper(Math.random() * 2 - 1, false);
+    } else if (roll < 0.58) { // red eyes — closer, worse
+      if (placeEyes(haunt.redEyes, pos.x, pos.z, yaw, now, blockedFn)) {
+        haunt.redEyes.group.position.y = 1.9 + Math.random() * 0.5;
+        audio.moan(Math.random() * 2 - 1, true);
+        L.addTrauma(trauma, 0.10);
+      }
+    } else if (roll < 0.72) { // shadow crosses ahead
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      const aheadX = pos.x - Math.sin(yaw) * 7, aheadZ = pos.z - Math.cos(yaw) * 7;
+      const perpX = Math.cos(yaw), perpZ = -Math.sin(yaw);
+      haunt.shadow.position.set(aheadX - perpX * 6 * dir, 0, aheadZ - perpZ * 6 * dir);
+      haunt.shadow.visible = true;
+      haunt.shadowAnim = { start: now, dur: 1.5, x0: aheadX - perpX * 6 * dir, x1: aheadX + perpX * 6 * dir, z: aheadZ + perpZ * 6 * dir };
+      // shadow travels in x only in hauntings.js; rotate group to face travel handled there
+      audio.branchSnap(dir * 0.7);
+      player.sanity = L.clamp(player.sanity - 3, 0, 100);
+    } else if (roll < 0.86) { // pale hand slides on nearest door / tree line
+      const door = world.doors.reduce((best, d) => {
+        const dist = Math.hypot(d.x - pos.x, d.z - pos.z);
+        return dist < (best?.dist ?? 99) ? { d, dist } : best;
+      }, null);
+      if (door && door.dist < 12) {
+        haunt.hand.position.set(door.d.x + door.d.w / 2, 1.75, door.d.z + (pos.z > door.d.z ? 0.14 : -0.14));
+        haunt.hand.rotation.y = pos.z > door.d.z ? 0 : Math.PI;
+        haunt.hand.visible = true;
+        haunt.handAnim = { start: now, dur: 2.3, x: haunt.hand.position.x, y: 1.75, z: haunt.hand.position.z };
+        audio.doorCreak(false);
+      } else if (inForest) {
+        haunt.hand.position.set(pos.x - Math.sin(yaw + 0.7) * 3.2, 1.8, pos.z - Math.cos(yaw + 0.7) * 3.2);
+        haunt.hand.rotation.y = Math.atan2(pos.x - haunt.hand.position.x, pos.z - haunt.hand.position.z);
+        haunt.hand.visible = true;
+        haunt.handAnim = { start: now, dur: 2.3, x: haunt.hand.position.x, y: 1.8, z: haunt.hand.position.z };
+        audio.branchSnap(0.6);
+      }
+    } else { // momentary face at edge of vision
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const ang = yaw + side * (0.75 + Math.random() * 0.3);
+      const fx2 = pos.x - Math.sin(ang) * 2.6, fz2 = pos.z - Math.cos(ang) * 2.6;
+      haunt.face.position.set(fx2, 1.78, fz2);
+      haunt.face.rotation.set(0.1, Math.atan2(pos.x - fx2, pos.z - fz2), 0.45);
+      haunt.face.visible = true;
+      haunt.faceUntil = now + (reduce() ? 0.45 : 0.8);
+      audio.whisper(side * 0.95, true);
+      L.addTrauma(trauma, 0.14);
+      player.sanity = L.clamp(player.sanity - 4, 0, 100);
+    }
+    hauntTimer = (reduce() ? 30 : 15) + Math.random() * 14 - player.keys * 2;
+  }
+  // rare face-in-face: entity suddenly above/in your face, scream, gone
+  faceInFaceTimer -= dt;
+  if (faceInFaceTimer <= 0 && monster.state === 'hidden' && now > 45 && !finalChase) {
+    const above = Math.random() < 0.5;
+    const fx3 = pos.x - Math.sin(yaw) * 0.55, fz3 = pos.z - Math.cos(yaw) * 0.55;
+    apparition.group.position.set(fx3, above ? 0.55 : -0.45, fz3);
+    apparition.group.rotation.y = Math.atan2(pos.x - fx3, pos.z - fz3);
+    apparition.group.visible = true;
+    faceInFaceUntil = now + (reduce() ? 0.45 : 0.75);
+    audio.scream(); audio.sting(false);
+    L.addTrauma(trauma, reduce() ? 0.45 : 0.85);
+    player.sanity = L.clamp(player.sanity - (reduce() ? 5 : 10), 0, 100);
+    if (navigator.vibrate) navigator.vibrate([80, 30, 160]);
+    faceInFaceTimer = (reduce() ? 150 : 85) + Math.random() * 70;
+  }
+  if (faceInFaceUntil && now > faceInFaceUntil) {
+    faceInFaceUntil = 0;
+    apparition.group.visible = false;
+    audio.suddenSilence(reduce() ? 0.5 : 1.0);
+  }
+  if (faceInFaceUntil) animateMonster(apparition, t, 3, true);
+  // forest ambience
+  if (pos.z > 13.2 && Math.random() < dt * 0.05) {
+    const r = Math.random(), pan = Math.random() * 2 - 1;
+    if (r < 0.35) audio.owl(pan); else if (r < 0.55) audio.windGust(pan);
+    else if (r < 0.72) audio.branchSnap(pan); else if (r < 0.86) audio.wolfHowl(pan);
+    else audio.moan(pan, false);
+  }
+  // effigies sway
+  if (world.effigies) world.effigies.forEach((eff, i) => {
+    eff.rotation.z = Math.sin(t * 0.9 + i * 1.7) * 0.13;
+    eff.rotation.x = Math.cos(t * 0.7 + i * 2.3) * 0.09;
+  });
+
   // HUD
   setBar('bar-hp', player.hp); setBar('bar-sanity', player.sanity);
   setBar('bar-stamina', player.stamina); setBar('bar-battery', player.battery);
@@ -768,6 +951,25 @@ function applyDemo(sceneName) {
     player.keys = 1; updateObjective();
   } else if (sceneName === 'morgue') {
     pos.x = 16; pos.z = -3.4; yaw = 0; pitch = -0.05;
+    player.keys = 2; updateObjective();
+  } else if (sceneName === 'entity') {
+    // close-up portrait: entity hunting, 2.1m ahead, face lit by flashlight
+    pos.x = -5.2; pos.z = 0; yaw = -Math.PI / 2; pitch = 0.22;
+    monster.x = -1.8; monster.z = -0.15; monster.state = 'hunt'; monster.speed = 0; monster.stalkTimer = 999;
+    flashModeIdx = 0; // wide flood so the whole figure reads
+    monsterModel.group.visible = true;
+    monsterModel.group.position.set(monster.x, 0, monster.z);
+    monsterModel.group.rotation.y = Math.atan2(pos.x - monster.x, pos.z - monster.z);
+    danger = 0.9;
+    player.keys = 2; updateObjective();
+  } else if (sceneName === 'forest') {
+    pos.x = -16; pos.z = 30; yaw = Math.PI; pitch = -0.08; flashModeIdx = 0; // look down path into forest (+z)
+    monster.x = -21; monster.z = 44; monster.state = 'stalk'; monster.stalkTimer = 999;
+    monsterModel.group.visible = true;
+    monsterModel.group.position.set(monster.x, 0, monster.z);
+    monsterModel.group.rotation.y = Math.atan2(pos.x - monster.x, pos.z - monster.z);
+    placeEyes(haunt.whiteEyes, pos.x, pos.z, yaw, elapsed(), () => false);
+    placeEyes(haunt.redEyes, pos.x, pos.z, yaw, elapsed(), () => false);
     player.keys = 2; updateObjective();
   } else if (sceneName === 'reception') {
     pos.x = -16; pos.z = 10.8; yaw = 0.25; pitch = -0.03;

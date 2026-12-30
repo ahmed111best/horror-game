@@ -176,23 +176,61 @@ export class HorrorAudio {
     o.start(t); o.stop(t + 1.3);
     this._noise({ dur: 1.1, type: 'bandpass', freq: 300, freqEnd: 160, q: 1.4, gain: gain * 0.5, pan, attack: 0.2 });
   }
-  monsterStep(pan = 0, gain = 0.1) { // wet, dragging
-    this._noise({ dur: 0.22, freq: 300, freqEnd: 70, gain, pan });
-    this._noise({ dur: 0.3, type: 'bandpass', freq: 700, freqEnd: 350, q: 2, gain: gain * 0.35, pan });
+  monsterStep(pan = 0, gain = 0.1) { // wet drag + joint cracks, wrong rhythm
+    this._noise({ dur: 0.26, freq: 280, freqEnd: 60, gain, pan });
+    this._noise({ dur: 0.38, type: 'bandpass', freq: 650, freqEnd: 300, q: 2, gain: gain * 0.4, pan });
+    if (Math.random() < 0.55) setTimeout(() =>
+      this._noise({ dur: 0.045, type: 'highpass', freq: 1500, gain: gain * 0.55, pan }), 60 + Math.random() * 130);
+    if (Math.random() < 0.3) setTimeout(() =>
+      this._tone({ freq: 320 + Math.random() * 260, freqEnd: 140, dur: 0.09, type: 'sawtooth', gain: gain * 0.16, pan }), 120 + Math.random() * 160);
   }
-  sting(big = false) { // jumpscare — dissonant cluster + noise burst, no music
-    const v = (big ? 0.5 : 0.3) * (this.reduceHorror ? 0.55 : 1);
-    [1108, 1174, 1568, 2217].forEach(f =>
-      this._tone({ freq: f * (0.98 + Math.random() * 0.04), freqEnd: f * 0.82, dur: big ? 1.1 : 0.6, type: 'sawtooth', gain: v * 0.16 }));
-    this._tone({ freq: 55, freqEnd: 28, dur: big ? 1.3 : 0.7, gain: v });
-    this._noise({ dur: big ? 0.9 : 0.45, type: 'highpass', freq: 1800, gain: v * 0.5 });
-    this._noise({ dur: big ? 1.0 : 0.5, freq: 600, freqEnd: 60, gain: v * 0.8 });
+  entityBreath(pan = 0, gain = 0.12) { // ragged wet breathing when it is near
+    this._noise({ dur: 0.7, type: 'bandpass', freq: 420, freqEnd: 240, q: 1.6, gain, pan, attack: 0.22 });
+    setTimeout(() => this._noise({ dur: 0.5, type: 'bandpass', freq: 300, freqEnd: 520, q: 2.2, gain: gain * 0.8, pan, attack: 0.1 }), 720);
+    if (Math.random() < 0.5) setTimeout(() =>
+      this._tone({ freq: 180, freqEnd: 90, dur: 0.22, type: 'sawtooth', gain: gain * 0.22, pan }), 300);
   }
-  scream() { // entity scream on final chase / death
-    const v = this.reduceHorror ? 0.22 : 0.42;
-    [740, 1110, 1480].forEach((f, i) =>
-      this._tone({ freq: f, freqEnd: f * 1.55, dur: 0.85, type: 'sawtooth', gain: v * (0.32 - i * 0.08), attack: 0.05 }));
-    this._noise({ dur: 0.9, type: 'bandpass', freq: 1600, freqEnd: 2600, q: 1.2, gain: v * 0.5, attack: 0.04 });
+  sting(big = false) { // jumpscare — dissonant cluster + sub drop + noise, no music
+    const v = (big ? 0.62 : 0.34) * (this.reduceHorror ? 0.5 : 1);
+    [1046, 1108, 1174, 1568, 2093, 2217].forEach(f =>
+      this._tone({ freq: f * (0.97 + Math.random() * 0.06), freqEnd: f * 0.76, dur: big ? 1.25 : 0.6, type: 'sawtooth', gain: v * 0.15 }));
+    this._tone({ freq: 62, freqEnd: 24, dur: big ? 1.5 : 0.7, gain: v * 1.15 });
+    this._noise({ dur: big ? 1.0 : 0.45, type: 'highpass', freq: 1600, gain: v * 0.55 });
+    this._noise({ dur: big ? 1.1 : 0.5, freq: 700, freqEnd: 50, gain: v * 0.85 });
+    if (big) setTimeout(() => this._noise({ dur: 0.5, type: 'bandpass', freq: 900, freqEnd: 300, q: 2, gain: v * 0.4 }), 180);
+  }
+  scream() { // inhuman layered scream: rising shriek + guttural underlayer
+    const v = this.reduceHorror ? 0.22 : 0.46;
+    [620, 930, 1240, 1860].forEach((f, i) =>
+      this._tone({ freq: f, freqEnd: f * (1.7 - i * 0.12), dur: 1.0, type: 'sawtooth', gain: v * (0.34 - i * 0.07), attack: 0.035 }));
+    this._tone({ freq: 98, freqEnd: 52, dur: 1.1, type: 'sawtooth', gain: v * 0.55, attack: 0.05 });
+    this._noise({ dur: 1.05, type: 'bandpass', freq: 1400, freqEnd: 2900, q: 1.1, gain: v * 0.55, attack: 0.03 });
+    setTimeout(() => this._noise({ dur: 0.45, type: 'bandpass', freq: 500, freqEnd: 220, q: 1.8, gain: v * 0.35, attack: 0.08 }), 650);
+  }
+  moan(pan = 0, close = false) { // long inhuman moan, pitch bends wrong
+    const v = (close ? 0.20 : 0.09) * (this.reduceHorror ? 0.5 : 1);
+    const base = 130 + Math.random() * 70;
+    this._tone({ freq: base, freqEnd: base * 0.62, dur: 1.9, type: 'sawtooth', gain: v * 0.5, pan, attack: 0.45 });
+    this._tone({ freq: base * 2.02, freqEnd: base * 1.24, dur: 1.7, type: 'sine', gain: v * 0.42, pan, attack: 0.5 });
+    this._tone({ freq: base * 3.11, freqEnd: base * 1.9, dur: 1.4, type: 'sine', gain: v * 0.18, pan, attack: 0.6 });
+    this._noise({ dur: 1.8, type: 'bandpass', freq: 480, freqEnd: 260, q: 2.4, gain: v * 0.45, pan, attack: 0.4 });
+  }
+  owl(pan = 0) {
+    [0, 420].forEach((delay, i) => setTimeout(() =>
+      this._tone({ freq: i ? 340 : 392, freqEnd: 300, dur: 0.34, type: 'sine', gain: 0.05, pan, bus: 'ambience', attack: 0.06 }), delay));
+  }
+  wolfHowl(pan = 0) {
+    const v = this.reduceHorror ? 0.03 : 0.065;
+    this._tone({ freq: 420, freqEnd: 720, dur: 1.1, type: 'sine', gain: v, pan, bus: 'ambience', attack: 0.35 });
+    setTimeout(() => this._tone({ freq: 720, freqEnd: 380, dur: 1.3, type: 'sine', gain: v * 0.85, pan, bus: 'ambience', attack: 0.2 }), 1050);
+  }
+  windGust(pan = 0) {
+    this._noise({ dur: 2.6, type: 'bandpass', freq: 320, freqEnd: 720, q: 0.8, gain: 0.075, pan, bus: 'ambience', attack: 0.9 });
+    this._noise({ dur: 2.2, type: 'highpass', freq: 2400, gain: 0.018, pan, bus: 'ambience', attack: 0.7 }); // leaves
+  }
+  branchSnap(pan = 0) {
+    this._noise({ dur: 0.07, type: 'highpass', freq: 1100, gain: 0.20, pan });
+    setTimeout(() => this._noise({ dur: 0.12, freq: 500, freqEnd: 140, gain: 0.10, pan }), 70);
   }
   click() { this._noise({ dur: 0.045, type: 'highpass', freq: 2600, gain: 0.14 }); }
   pickup() { this._tone({ freq: 880, dur: 0.12, type: 'triangle', gain: 0.09 }); setTimeout(() => this._tone({ freq: 1318, dur: 0.18, type: 'triangle', gain: 0.07 }), 80); }
